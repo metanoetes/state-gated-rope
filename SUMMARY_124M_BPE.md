@@ -90,3 +90,12 @@ Training 3 additional `123.59M`-parameter (`500M`-token, `seed=0`) models with 1
 | **`unary_spiral_dekker_60_4`** (`d_ff=3114`, linear gate + V-rot + Dekker) | **`3.4544` (`31.64`)** | `4.0792` (`59.10`) | `18.28%` (`141.3`) | **`3.2859` (`1.6034`)** | `0.965 /` **`0.961`** | `3.370 / 3.370` | `455.2k / 372.1k` (**`100.0%`**) |
 | **`v2_spiral_62_2`** (`d_ff=2880`, EMA novelty + V-rot + `62+2`) | `3.4561` (`31.69`) | **`4.0729` (`58.73`)** | `18.34%` (**`138.0`**) | `3.3058` (`1.6805`) | `0.848 /` **`0.961`** | `3.391 / 3.397` | `440.7k / 359.1k` (`99.22%`) |
 | **`v2_spiral_dekker_60_4`** (`d_ff=2928`, EMA novelty + V-rot + Dekker) | `3.4577` (`31.74`) | `4.0882` (`59.63`) | **`18.80%`** (`138.9`) | `3.3860` (`1.7787`) | `0.875 / 0.930` | `3.367 / 3.380` | `432.1k / 353.2k` (**`100.0%`**) |
+
+---
+
+## 7. Production `1.3B` `16:4` GQA (`d_head = 128`) `v2.1` H100 Scaling-Readiness & `64k` Precision ([`results/gqa_v21_1p3b_h100_bench.md`](results/gqa_v21_1p3b_h100_bench.md))
+
+- **`1.25B` (`24L, d=2048, H_q=16, H_kv=4, d_head=128`, `99.71%` SwiGLU MLP retained via fused `W_qkvu`) on H100 80GB (`$0.55`):**
+  - **Compiled Training (`fwd + bwd`, `torch.compile`):** **`68.7k tok/s` (`0.939×`)** at `T=1,024`, **`60.2k tok/s` (`0.951×`)** at `T=4,096`, and **`42.7k tok/s` (`0.980×`)** at `T=16,384`.
+  - **`CUDAGraph` `T = 1` Decode (`4,096` KV Cache, Single-Kernel Triton `_gqa_decode_step_124_4_kernel`):** **`474.6 tok/s` (`0.968×`)** at `B=1` and **`7,090.1 tok/s` (`0.981×`)** at `B=32`.
+  - **Live `T = 65,536` (`64k`-Token) Helical Precision:** **`0.0191` nats** (`124+4` Dekker double-`bf16`, `111.6 ms`, `1.81 GB`) vs. `9.2015` nats (`126+2` single-`bf16` — **`481×` sharper**).
