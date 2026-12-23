@@ -1,0 +1,755 @@
+"""Turnkey Modal H100 Runner for 12-Layer / 124M FineWeb-Edu BPE Benchmark.
+
+Fits strictly inside Modal's $30/month free Starter tier:
+1. Tokenizes `HuggingFaceFW/fineweb-edu` (`sample-10BT`) on a cheap CPU worker into a persistent
+   Modal Volume (`train.bin`, `val.bin`) so zero H100 GPU seconds are wasted on BPE preprocessing.
+2. Trains matched 12-layer / 124M-param arms (`standard_rope`, `unary_gated_qk`, `v2_spiral_qkv`,
+   `v2_full_qkv`) in `bf16` with FlashAttention on 1x H100, enforcing a hard dollar cap
+   (`--max-dollars 24.0` at $4.29/hr H100 rate).
+3. Evaluates FineWeb-Edu validation perplexity, wall-clock `tokens/sec` (`T=1024` & `T=4096`),
+   12-layer clock hierarchy & boundary correlation, and real-prose long-context KV-overwrite
+   extrapolation (`T = 1024, 2048, 4096`).
+
+Usage:
+  # Local verification smoke test (no Modal account or GPU needed):
+  python3 modal_fineweb_124m.py --local-smoke
+
+  # Cloud H100 quick pilot (~$1.50 of free $30 credit, ~20 min):
+  modal run modal_fineweb_124m.py --mode pilot
+
+  # Cloud H100 full pre-registered 124M confirmatory sweep (~$19-$22 of free $30 credit):
+  modal run modal_fineweb_124m.py --mode confirmatory
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from bpe_124m import (
+    CausalBPETransformer,
+    ScaleLMConfig,
+    build_bpe_kv_overwrite_batch,
+    summarize_deep_clock_hierarchy,
+)
+
+H100_RATE_PER_SEC = 4.29 / 3600.0  # Modal H100 ~$4.29/hr
+
+
+# ---------------------------------------------------------------------------
+# Shared Training, Throughput, and Real-Prose Long-Context Evaluation Engine
+# ---------------------------------------------------------------------------
+
+
+def benchmark_throughput_tok_per_sec(
+    model: CausalBPETransformer,
+    seq_len: int,
+    batch_size: int,
+    device: str,
+    use_bf16: bool,
+    n_warmup: int = 3,
+    n_iters: int = 8,
+) -> float:
+    """Measure end-to-end forward + backward tokens/sec at `seq_len`."""
+    model.train()
+    x = torch.randint(0, model.cfg.vocab_size, (batch_size, seq_len), device=device)
+    y = torch.randint(0, model.cfg.vocab_size, (batch_size, seq_len), device=device)
+    amp_ctx = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if (use_bf16 and device.startswith("cuda"))
+        else torch.autocast(device_type="cpu", enabled=False)
+    )
+
+    for _ in range(n_warmup):
+        with amp_ctx:
+            _, loss, _ = model(x, targets=y)
+        assert loss is not None
+        loss.backward()
+        model.zero_grad(set_to_none=True)
+
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(n_iters):
+        with amp_ctx:
+            _, loss, _ = model(x, targets=y)
+        assert loss is not None
+        loss.backward()
+        model.zero_grad(set_to_none=True)
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+    dt = max(1e-6, time.perf_counter() - t0)
+    return round((n_iters * batch_size * seq_len) / dt, 1)
+
+
+@torch.no_grad()
+def evaluate_lm_loss(
+    model: CausalBPETransformer,
+    val_tokens: np.ndarray,
+    seq_len: int,
+    batch_size: int,
+    n_batches: int,
+    device: str,
+    use_bf16: bool,
+) -> Dict[str, float]:
+    model.eval()
+    rng = np.random.default_rng(12345)
+    amp_ctx = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if (use_bf16 and device.startswith("cuda"))
+        else torch.autocast(device_type="cpu", enabled=False)
+    )
+    losses: List[float] = []
+    max_start = max(1, len(val_tokens) - seq_len - 2)
+    for _ in range(n_batches):
+        starts = rng.integers(0, max_start, size=batch_size)
+        x_np = np.stack([val_tokens[s : s + seq_len] for s in starts]).astype(np.int64)
+        y_np = np.stack([val_tokens[s + 1 : s + 1 + seq_len] for s in starts]).astype(np.int64)
+        x = torch.from_numpy(x_np).to(device)
+        y = torch.from_numpy(y_np).to(device)
+        with amp_ctx:
+            _, loss, _ = model(x, targets=y)
+        assert loss is not None
+        losses.append(float(loss.item()))
+
+    mean_loss = float(np.mean(losses))
+    return {
+        "val_loss_nats": round(mean_loss, 4),
+        "val_ppl": round(math.exp(min(20.0, mean_loss)), 3),
+    }
+
+
+@torch.no_grad()
+def evaluate_bpe_long_context_kv(
+    model: CausalBPETransformer,
+    val_tokens: np.ndarray,
+    cue_bundle: Dict[str, List[int]],
+    seq_lengths: Sequence[int],
+    batch_size: int,
+    n_eval: int,
+    device: str,
+    use_bf16: bool,
+) -> Dict[str, float]:
+    """Evaluate real-prose and boilerplate multi-key KV-overwrite across context lengths."""
+    model.eval()
+    amp_ctx = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if (use_bf16 and device.startswith("cuda"))
+        else torch.autocast(device_type="cpu", enabled=False)
+    )
+    results: Dict[str, float] = {}
+    n_batches = max(1, n_eval // batch_size)
+
+    for T_eval in seq_lengths:
+        for f_mode in ("prose", "boilerplate"):
+            for split in ("overwritten", "untouched"):
+                rng = np.random.default_rng(9000 + T_eval + (0 if f_mode == "prose" else 37))
+                correct = 0
+                stale_hits = 0
+                total = 0
+                eff_bs = max(1, min(batch_size, (batch_size * 1024) // max(1024, T_eval)))
+                eff_batches = max(1, n_eval // eff_bs)
+                for _ in range(eff_batches):
+                    x, y, stale = build_bpe_kv_overwrite_batch(
+                        filler_tokens=val_tokens,
+                        key_tokens=cue_bundle["keys"],
+                        val_tokens=cue_bundle["vals"],
+                        cue_prefix=cue_bundle["prefix"],
+                        cue_assign=cue_bundle["assign"],
+                        cue_query=cue_bundle["query"],
+                        batch_size=eff_bs,
+                        target_seq_len=T_eval,
+                        n_keys=8,
+                        n_updates=12 if T_eval <= 2048 else 20,
+                        filler_mode=f_mode,
+                        query_split=split,
+                        rng=rng,
+                        device=device,
+                    )
+                    with amp_ctx:
+                        logits, _, _ = model(x)  # (B, 1, V)
+                    preds = logits[:, -1, :].argmax(dim=-1).cpu().tolist()
+                    ys = y.cpu().tolist()
+                    for p, yt, st_list in zip(preds, ys, stale):
+                        if p == yt:
+                            correct += 1
+                        elif p in st_list:
+                            stale_hits += 1
+                        total += 1
+                tag = f"T{T_eval}_{f_mode}_{split}"
+                results[f"{tag}_acc"] = round(correct / max(1, total), 4)
+                if split == "overwritten":
+                    results[f"{tag}_stale_err"] = round(stale_hits / max(1, total), 4)
+
+    return results
+
+
+def train_and_evaluate_bpe_arm(
+    arm: str,
+    cfg: ScaleLMConfig,
+    train_tokens: np.ndarray,
+    val_tokens: np.ndarray,
+    cue_bundle: Dict[str, List[int]],
+    boundary_token_ids: Sequence[int],
+    steps: int,
+    probe_steps: int,
+    seq_len: int,
+    micro_batch_size: int,
+    grad_accum: int,
+    eval_seq_lengths: Sequence[int],
+    n_eval_kv: int,
+    seed: int = 0,
+    device: str = "cpu",
+    max_arm_seconds: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Train one 12-layer BPE arm on FineWeb-Edu, run diagnostics, and run long-context probe."""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    rng = np.random.default_rng(1000 + 31 * seed)
+    use_bf16 = device.startswith("cuda") and torch.cuda.is_bf16_supported()
+
+    raw_model = CausalBPETransformer(cfg, arm=arm).to(device)
+    n_params = raw_model.count_parameters()
+
+    model_for_train: Any = raw_model
+    if device.startswith("cuda") and hasattr(torch, "compile"):
+        model_for_train = torch.compile(raw_model)
+
+    decay_params = [p for p in raw_model.parameters() if p.requires_grad and p.dim() >= 2]
+    nodecay_params = [p for p in raw_model.parameters() if p.requires_grad and p.dim() < 2]
+    opt = torch.optim.AdamW(
+        [
+            {"params": decay_params, "weight_decay": 0.1},
+            {"params": nodecay_params, "weight_decay": 0.0},
+        ],
+        lr=6e-4,
+        betas=(0.9, 0.95),
+        fused=device.startswith("cuda"),
+    )
+
+    amp_ctx = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if use_bf16
+        else torch.autocast(device_type="cpu", enabled=False)
+    )
+
+    lr_max, lr_min = 6e-4, 6e-5
+    warmup = max(10, min(200, steps // 10))
+    max_start = max(1, len(train_tokens) - seq_len - 2)
+    loss_log: List[float] = []
+    t_start = time.time()
+    completed_steps = 0
+
+    for step in range(1, steps + 1):
+        if max_arm_seconds is not None and (time.time() - t_start) > max_arm_seconds:
+            print(f"[BUDGET STOP] arm={arm} reached max_arm_seconds={max_arm_seconds:.0f}s at step {step-1}", flush=True)
+            break
+
+        if step <= warmup:
+            lr = lr_max * (step / warmup)
+        else:
+            prog = (step - warmup) / max(1, steps - warmup)
+            lr = lr_min + 0.5 * (lr_max - lr_min) * (1.0 + math.cos(math.pi * prog))
+        for pg in opt.param_groups:
+            pg["lr"] = lr
+
+        opt.zero_grad(set_to_none=True)
+        step_loss = 0.0
+        for _ in range(grad_accum):
+            starts = rng.integers(0, max_start, size=micro_batch_size)
+            x_np = np.stack([train_tokens[s : s + seq_len] for s in starts]).astype(np.int64)
+            y_np = np.stack([train_tokens[s + 1 : s + 1 + seq_len] for s in starts]).astype(np.int64)
+            x = torch.from_numpy(x_np).to(device)
+            y = torch.from_numpy(y_np).to(device)
+            with amp_ctx:
+                _, loss, _ = model_for_train(x, targets=y)
+            assert loss is not None
+            (loss / grad_accum).backward()
+            step_loss += float(loss.item()) / grad_accum
+
+        torch.nn.utils.clip_grad_norm_(raw_model.parameters(), 1.0)
+        opt.step()
+        completed_steps = step
+        if step % max(1, steps // 10) == 0 or step == steps:
+            loss_log.append(round(step_loss, 4))
+            print(f"[{arm}] step {step}/{steps} loss={step_loss:.4f} ({time.time()-t_start:.1f}s)", flush=True)
+
+    pretrain_sec = round(time.time() - t_start, 2)
+
+    # 1. Pure pretraining LM perplexity evaluation (Gate B1)
+    lm_metrics = evaluate_lm_loss(
+        raw_model,
+        val_tokens=val_tokens,
+        seq_len=seq_len,
+        batch_size=micro_batch_size,
+        n_batches=max(4, min(40, len(val_tokens) // max(1, seq_len * micro_batch_size))),
+        device=device,
+        use_bf16=use_bf16,
+    )
+
+    # 2. 12-Layer clock hierarchy & boundary lift diagnostic (Gate B3)
+    sample_bs = min(8, micro_batch_size)
+    s_starts = np.arange(sample_bs) * min(seq_len, max(1, (len(val_tokens) - seq_len - 1) // max(1, sample_bs)))
+    sample_np = np.stack([val_tokens[s : s + seq_len] for s in s_starts]).astype(np.int64)
+    sample_x = torch.from_numpy(sample_np).to(device)
+    b_set = set(int(t) for t in boundary_token_ids)
+    # Token following punctuation / newline is a clause/sentence/line boundary start
+    prev_is_punct = np.isin(sample_np[:, :-1], list(b_set))
+    b_mask_np = np.concatenate([np.ones((sample_bs, 1), dtype=np.float32), prev_is_punct.astype(np.float32)], axis=1)
+    clock_diag = summarize_deep_clock_hierarchy(
+        raw_model,
+        sample_tokens=sample_x,
+        boundary_mask=torch.from_numpy(b_mask_np).to(device),
+    )
+
+    # 3. Throughput benchmark (Gate B4)
+    tps_train_len = benchmark_throughput_tok_per_sec(
+        raw_model, seq_len=seq_len, batch_size=max(2, micro_batch_size // 2), device=device, use_bf16=use_bf16
+    )
+    long_T = max(eval_seq_lengths)
+    tps_long_len = benchmark_throughput_tok_per_sec(
+        raw_model,
+        seq_len=long_T,
+        batch_size=max(1, (micro_batch_size * seq_len) // (2 * long_T)),
+        device=device,
+        use_bf16=use_bf16,
+    )
+
+    # 4. Identical short mixed probe so every arm learns the natural-prose KV prompt format (Gate B2)
+    for p_step in range(1, probe_steps + 1):
+        for pg in opt.param_groups:
+            pg["lr"] = 2e-4
+        opt.zero_grad(set_to_none=True)
+
+        # 50% pure LM batch + 50% real-prose KV-overwrite batch at T <= seq_len
+        starts = rng.integers(0, max_start, size=max(1, micro_batch_size // 2))
+        x_lm = torch.from_numpy(np.stack([train_tokens[s : s + seq_len] for s in starts]).astype(np.int64)).to(device)
+        y_lm = torch.from_numpy(np.stack([train_tokens[s + 1 : s + 1 + seq_len] for s in starts]).astype(np.int64)).to(
+            device
+        )
+
+        f_mode = "prose" if (p_step % 2 == 1) else "boilerplate"
+        q_split = "overwritten" if (p_step % 3 != 0) else "untouched"
+        x_kv, y_kv, _ = build_bpe_kv_overwrite_batch(
+            filler_tokens=train_tokens,
+            key_tokens=cue_bundle["keys"],
+            val_tokens=cue_bundle["vals"],
+            cue_prefix=cue_bundle["prefix"],
+            cue_assign=cue_bundle["assign"],
+            cue_query=cue_bundle["query"],
+            batch_size=max(1, micro_batch_size // 2),
+            target_seq_len=seq_len,
+            n_keys=8,
+            n_updates=10,
+            filler_mode=f_mode,
+            query_split=q_split,
+            rng=rng,
+            device=device,
+        )
+        with amp_ctx:
+            _, loss_lm, _ = raw_model(x_lm, targets=y_lm)
+            logits_kv, _, _ = raw_model(x_kv)
+            loss_kv = F.cross_entropy(logits_kv[:, -1, :], y_kv)
+            assert loss_lm is not None
+            total_probe_loss = 0.5 * loss_lm + 0.5 * loss_kv
+        total_probe_loss.backward()
+        torch.nn.utils.clip_grad_norm_(raw_model.parameters(), 1.0)
+        opt.step()
+
+    kv_metrics = evaluate_bpe_long_context_kv(
+        raw_model,
+        val_tokens=val_tokens,
+        cue_bundle=cue_bundle,
+        seq_lengths=eval_seq_lengths,
+        batch_size=max(2, micro_batch_size // 2),
+        n_eval=n_eval_kv,
+        device=device,
+        use_bf16=use_bf16,
+    )
+
+    total_wall = round(time.time() - t_start, 2)
+    est_cost_usd = round(total_wall * H100_RATE_PER_SEC, 3) if device.startswith("cuda") else 0.0
+    return {
+        "arm": arm,
+        "seed": seed,
+        "params": n_params,
+        "d_ff": raw_model.d_ff,
+        "completed_steps": completed_steps,
+        "tokens_trained": completed_steps * micro_batch_size * grad_accum * seq_len,
+        "pretrain_sec": pretrain_sec,
+        "total_wall_sec": total_wall,
+        "estimated_h100_usd": est_cost_usd,
+        "loss_curve": loss_log,
+        "lm_metrics": lm_metrics,
+        "throughput": {
+            f"tok_per_sec_T{seq_len}": tps_train_len,
+            f"tok_per_sec_T{long_T}": tps_long_len,
+        },
+        "kv_long_context": kv_metrics,
+        "clock_hierarchy": clock_diag,
+    }
+
+
+def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
+    runs = payload["runs"]
+    lines: List[str] = []
+    lines.append(f"# State-Gated RoPE — 12-Layer BPE Results (`mode={payload['mode']}`)\n")
+    lines.append(
+        f"- Total GPU/wall time: `{payload['total_wall_sec']:.1f}s` "
+        f"(estimated Modal H100 spend: **`${payload['estimated_total_usd']:.2f}`** / `$30.00` free credit)\n"
+    )
+
+    lines.append("## 1. Language Modeling Perplexity & Throughput\n")
+    t_keys = list(runs[0]["throughput"].keys())
+    lines.append(f"| Arm | Params | d_ff | Val Loss (nats) | Val PPL | {t_keys[0]} | {t_keys[1]} |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|")
+    for r in runs:
+        lines.append(
+            f"| `{r['arm']}` | {r['params']:,d} | {r['d_ff']} | "
+            f"{r['lm_metrics']['val_loss_nats']:.4f} | {r['lm_metrics']['val_ppl']:.2f} | "
+            f"{r['throughput'][t_keys[0]]:,.0f} | {r['throughput'][t_keys[1]]:,.0f} |"
+        )
+    lines.append("")
+
+    lines.append("## 2. Real-Prose Long-Context KV-Overwrite Accuracy\n")
+    kv_keys = [k for k in runs[0]["kv_long_context"].keys() if k.endswith("_acc")]
+    lines.append("| Arm | " + " | ".join(kv_keys) + " |")
+    lines.append("|---|" + "|".join(["---:"] * len(kv_keys)) + "|")
+    for r in runs:
+        vals = " | ".join(f"{r['kv_long_context'][k]:.3f}" for k in kv_keys)
+        lines.append(f"| `{r['arm']}` | {vals} |")
+    lines.append("")
+
+    lines.append("## 3. 12-Layer Clock Odometer Diagnostics\n")
+    for r in runs:
+        ch = r["clock_hierarchy"]
+        if not ch.get("has_learned_gate"):
+            continue
+        lines.append(
+            f"### `{r['arm']}` — Non-degenerate layers: `{ch['non_degenerate_layers']}/{ch['n_layers']}` "
+            f"(`Gate B3 = {'PASS' if ch['gate_b3_pass'] else 'FAIL'}`)\n"
+        )
+        lines.append("| Layer | mean(g) | within_seq_std(g) | boundary_ratio | status |")
+        lines.append("|---:|---:|---:|---:|---|")
+        for l_info in ch["layers"]:
+            br = l_info.get("boundary_ratio", 1.0)
+            lines.append(
+                f"| L{l_info['layer']} | {l_info['mean_g']:.3f} | {l_info['within_seq_std_g']:.3f} | "
+                f"{br:.3f}× | `{l_info['status']}` |"
+            )
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Modal 1.0+ Cloud Definition (Lazy-loaded so `--local-smoke` needs no Modal)
+# ---------------------------------------------------------------------------
+
+try:
+    import modal
+
+    HAS_MODAL = True
+except Exception:
+    HAS_MODAL = False
+
+if HAS_MODAL:
+    app = modal.App("state-gated-rope-124m-fineweb")
+    data_vol = modal.Volume.from_name("state-gated-rope-fineweb-cache", create_if_missing=True)
+
+    image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .pip_install("torch>=2.4.0", "triton>=3.0.0", "tiktoken", "datasets", "numpy", "huggingface_hub")
+        .add_local_python_source("bpe_124m")
+    )
+
+    @app.function(image=image, cpu=4.0, memory=16384, volumes={"/cache": data_vol}, timeout=3600)
+    def prepare_fineweb_bpe_shards(train_target_tokens: int = 220_000_000, val_target_tokens: int = 4_000_000) -> Dict[str, Any]:
+        """Stream and tokenize FineWeb-Edu on cheap CPU once; cache uint16 shards to Modal Volume."""
+        import tiktoken
+        from datasets import load_dataset
+
+        cache_dir = Path("/cache/fineweb_edu_gpt2")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        train_path = cache_dir / f"train_{train_target_tokens // 1_000_000}M.bin"
+        val_path = cache_dir / f"val_{val_target_tokens // 1_000_000}M.bin"
+        meta_path = cache_dir / "cues_meta.json"
+
+        enc = tiktoken.get_encoding("gpt2")
+
+        # Build single-token keys & values for unambiguous 1-token BPE KV-overwrite accuracy
+        candidate_keys = [" alpha", " beta", " gamma", " delta", " omega", " sigma", " theta", " kappa",
+                          " zeta", " lambda", " phoenix", " atlas", " orion", " titan", " nexus", " quartz"]
+        candidate_vals = [" Paris", " Tokyo", " Rome", " Cairo", " Lima", " Oslo", " Seoul", " Bern",
+                          " Dublin", " Madrid", " Lisbon", " Vienna", " Prague", " Athens", " Warsaw", " Zurich"]
+        single_keys = [enc.encode_ordinary(w)[0] for w in candidate_keys if len(enc.encode_ordinary(w)) == 1]
+        single_vals = [enc.encode_ordinary(w)[0] for w in candidate_vals if len(enc.encode_ordinary(w)) == 1]
+        assert len(single_keys) >= 10 and len(single_vals) >= 10
+
+        cues = {
+            "keys": single_keys[:12],
+            "vals": single_vals[:12],
+            "prefix": enc.encode_ordinary("\nState "),
+            "assign": enc.encode_ordinary(" is currently"),
+            "query": enc.encode_ordinary("\nQuery: State "),
+            "boundary_tokens": [
+                enc.encode_ordinary(".")[0],
+                enc.encode_ordinary(",")[0],
+                enc.encode_ordinary(";")[0],
+                enc.encode_ordinary(":")[0],
+                enc.encode_ordinary("\n")[0],
+            ],
+        }
+        meta_path.write_text(json.dumps(cues))
+
+        if train_path.exists() and val_path.exists():
+            return {"train_path": str(train_path), "val_path": str(val_path), "meta_path": str(meta_path), "cached": True}
+
+        ds = load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True)
+        eot = enc.eot_token
+
+        def fill_shard(out_file: Path, n_target: int, doc_iter) -> int:
+            written = 0
+            buf: List[int] = []
+            with open(out_file, "wb") as f:
+                for row in doc_iter:
+                    toks = enc.encode_ordinary(row["text"])
+                    toks.append(eot)
+                    buf.extend(toks)
+                    if len(buf) >= 1_000_000:
+                        arr = np.asarray(buf, dtype=np.uint16)
+                        f.write(arr.tobytes())
+                        written += len(arr)
+                        buf.clear()
+                        if written >= n_target:
+                            break
+                if buf and written < n_target:
+                    arr = np.asarray(buf[: n_target - written], dtype=np.uint16)
+                    f.write(arr.tobytes())
+                    written += len(arr)
+            return written
+
+        it = iter(ds)
+        val_written = fill_shard(val_path, val_target_tokens, it)
+        train_written = fill_shard(train_path, train_target_tokens, it)
+        data_vol.commit()
+        return {
+            "train_path": str(train_path),
+            "val_path": str(val_path),
+            "meta_path": str(meta_path),
+            "val_tokens": val_written,
+            "train_tokens": train_written,
+            "cached": False,
+        }
+
+    @app.function(image=image, gpu="H100", volumes={"/cache": data_vol}, timeout=21600)
+    def run_h100_arm(
+        arm: str,
+        shard_info: Dict[str, Any],
+        steps: int,
+        probe_steps: int,
+        max_arm_seconds: float,
+        seed: int = 0,
+    ) -> Dict[str, Any]:
+        data_vol.reload()
+        train_mm = np.memmap(shard_info["train_path"], dtype=np.uint16, mode="r")
+        val_mm = np.memmap(shard_info["val_path"], dtype=np.uint16, mode="r")
+        cues = json.loads(Path(shard_info["meta_path"]).read_text())
+
+        cfg = ScaleLMConfig(
+            vocab_size=50304,
+            d_model=768,
+            n_heads=12,
+            n_layers=12,
+            base_d_ff=3072,
+            rope_base=10000.0,
+            d_gate_ema=32,
+            d_gate_gram=8,
+            param_match=True,
+        )
+        return train_and_evaluate_bpe_arm(
+            arm=arm,
+            cfg=cfg,
+            train_tokens=train_mm,
+            val_tokens=val_mm,
+            cue_bundle=cues,
+            boundary_token_ids=cues["boundary_tokens"],
+            steps=steps,
+            probe_steps=probe_steps,
+            seq_len=1024,
+            micro_batch_size=32,
+            grad_accum=2,
+            eval_seq_lengths=(1024, 2048, 4096),
+            n_eval_kv=256,
+            seed=seed,
+            device="cuda",
+            max_arm_seconds=max_arm_seconds,
+        )
+
+    @app.local_entrypoint()
+    def modal_main(
+        mode: str = "pilot",
+        arms: str = "standard_rope,unary_gated_qk,flash_scalar_forget,v2_spiral_qkv",
+        max_dollars: float = 24.0,
+        seed: int = 0,
+        parallel: bool = True,
+    ) -> None:
+        arm_list = [a.strip() for a in arms.split(",") if a.strip()]
+        if mode == "smoke":
+            steps, probe_steps = 60, 16
+            train_toks, val_toks = 6_000_000, 1_000_000
+        elif mode == "pilot":
+            steps, probe_steps = 400, 80
+            train_toks, val_toks = 35_000_000, 2_000_000
+        elif mode == "confirmatory":
+            steps, probe_steps = 3200, 200
+            train_toks, val_toks = 220_000_000, 4_000_000
+        elif mode == "confirmatory_500m":
+            steps, probe_steps = 7630, 250
+            train_toks, val_toks = 505_000_000, 5_000_000
+        else:
+            raise ValueError(f"mode must be 'smoke', 'pilot', 'confirmatory', or 'confirmatory_500m', got {mode!r}")
+
+        max_total_gpu_sec = max_dollars / H100_RATE_PER_SEC
+        per_arm_cap_sec = max_total_gpu_sec / max(1, len(arm_list))
+
+        print(f"[1/2] Preparing FineWeb-Edu BPE shards on CPU Volume (mode={mode})...", flush=True)
+        shard_info = prepare_fineweb_bpe_shards.remote(train_toks, val_toks)
+        print(f"      Shard status: {shard_info}", flush=True)
+
+        out_dir = Path("results")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_json = out_dir / f"fineweb_124m_{mode}.json"
+        out_md = out_dir / f"fineweb_124m_{mode}.md"
+
+        runs: List[Dict[str, Any]] = []
+        spent_usd = 0.0
+        t0 = time.time()
+
+        print(
+            f"[2/2] Running {len(arm_list)} 124M arms on H100 "
+            f"(parallel={parallel}, hard cap=${max_dollars:.2f}, per-arm cap={per_arm_cap_sec/60:.1f} min)...",
+            flush=True,
+        )
+        if parallel and len(arm_list) > 1:
+            call_args = [
+                (arm, shard_info, steps, probe_steps, per_arm_cap_sec, seed)
+                for arm in arm_list
+            ]
+            for res in run_h100_arm.starmap(call_args):
+                runs.append(res)
+                spent_usd += res["estimated_h100_usd"]
+            final_payload = {
+                "mode": mode,
+                "arms": arm_list,
+                "total_wall_sec": round(time.time() - t0, 2),
+                "estimated_total_usd": round(spent_usd, 3),
+                "runs": runs,
+            }
+            out_json.write_text(json.dumps(final_payload, indent=2))
+            out_md.write_text(format_bpe_markdown_report(final_payload))
+        else:
+            for arm in arm_list:
+                remaining_usd = max_dollars - spent_usd
+                if remaining_usd <= 0.50:
+                    print(f"[BUDGET GUARD] Stopping before {arm}; remaining budget ${remaining_usd:.2f}", flush=True)
+                    break
+                rem_sec = min(per_arm_cap_sec, remaining_usd / H100_RATE_PER_SEC)
+                res = run_h100_arm.remote(
+                    arm=arm,
+                    shard_info=shard_info,
+                    steps=steps,
+                    probe_steps=probe_steps,
+                    max_arm_seconds=rem_sec,
+                    seed=seed,
+                )
+                runs.append(res)
+                spent_usd += res["estimated_h100_usd"]
+
+                partial_payload = {
+                    "mode": mode,
+                    "arms": arm_list,
+                    "total_wall_sec": round(time.time() - t0, 2),
+                    "estimated_total_usd": round(spent_usd, 3),
+                    "runs": runs,
+                }
+                out_json.write_text(json.dumps(partial_payload, indent=2))
+                out_md.write_text(format_bpe_markdown_report(partial_payload))
+                print(f"      Saved checkpoint -> {out_json} (spent ~${spent_usd:.2f})", flush=True)
+
+        print(f"\nCompleted {len(runs)} arms (~${spent_usd:.2f}). Summary written to {out_md}", flush=True)
+
+
+def run_local_smoke() -> None:
+    """Fast local end-to-end verification of the 12-layer BPE training & evaluation pipeline."""
+    rng = np.random.default_rng(42)
+    vocab_size = 512
+    train_toks = rng.integers(0, 400, size=40_000, dtype=np.uint16)
+    val_toks = rng.integers(0, 400, size=10_000, dtype=np.uint16)
+    cues = {
+        "keys": list(range(400, 412)),
+        "vals": list(range(412, 424)),
+        "prefix": [425, 426],
+        "assign": [427],
+        "query": [428, 426],
+        "boundary_tokens": [10, 20, 30],
+    }
+    cfg = ScaleLMConfig(
+        vocab_size=vocab_size,
+        d_model=64,
+        n_heads=4,
+        n_layers=4,
+        base_d_ff=128,
+        rope_base=1000.0,
+        d_gate_ema=16,
+        d_gate_gram=6,
+        param_match=True,
+    )
+    runs = []
+    t0 = time.time()
+    for arm in ("standard_rope", "v2_spiral_qkv", "v2_full_qkv"):
+        runs.append(
+            train_and_evaluate_bpe_arm(
+                arm=arm,
+                cfg=cfg,
+                train_tokens=train_toks,
+                val_tokens=val_toks,
+                cue_bundle=cues,
+                boundary_token_ids=cues["boundary_tokens"],
+                steps=6,
+                probe_steps=4,
+                seq_len=128,
+                micro_batch_size=4,
+                grad_accum=1,
+                eval_seq_lengths=(128, 256),
+                n_eval_kv=16,
+                seed=0,
+                device="cpu",
+            )
+        )
+    payload = {
+        "mode": "local_smoke",
+        "total_wall_sec": round(time.time() - t0, 2),
+        "estimated_total_usd": 0.0,
+        "runs": runs,
+    }
+    print(format_bpe_markdown_report(payload))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--local-smoke", action="store_true", help="Run local CPU verification smoke test")
+    args = parser.parse_args()
+    if args.local_smoke:
+        run_local_smoke()
+    else:
+        print("Use `python3 modal_fineweb_124m.py --local-smoke` locally, or `modal run modal_fineweb_124m.py --mode pilot` on Modal.")

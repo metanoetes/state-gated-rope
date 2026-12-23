@@ -1,0 +1,404 @@
+{
+  "config": {
+    "tasks": [
+      "mqar",
+      "kv_overwrite",
+      "semantic_offset"
+    ],
+    "arms": [
+      "standard_rope"
+    ],
+    "seeds": [
+      99
+    ],
+    "steps": 800,
+    "batch_size": 64,
+    "n_eval": 512,
+    "device": "cpu",
+    "workers": 3,
+    "out": "results/pilot_seed99.json"
+  },
+  "total_wall_sec": 109.58,
+  "summary": {
+    "mqar": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 313216,
+        "rep_L16": {
+          "mean": 0.0332,
+          "std": 0.0,
+          "per_seed": [
+            0.0332
+          ]
+        },
+        "rep_L48": {
+          "mean": 0.041,
+          "std": 0.0,
+          "per_seed": [
+            0.041
+          ]
+        },
+        "rep_L128": {
+          "mean": 0.0254,
+          "std": 0.0,
+          "per_seed": [
+            0.0254
+          ]
+        },
+        "rep_L256": {
+          "mean": 0.0215,
+          "std": 0.0,
+          "per_seed": [
+            0.0215
+          ]
+        },
+        "rep_L384": {
+          "mean": 0.0234,
+          "std": 0.0,
+          "per_seed": [
+            0.0234
+          ]
+        },
+        "motif2_L48": {
+          "mean": 0.0293,
+          "std": 0.0,
+          "per_seed": [
+            0.0293
+          ]
+        },
+        "motif2_L128": {
+          "mean": 0.0234,
+          "std": 0.0,
+          "per_seed": [
+            0.0234
+          ]
+        },
+        "motif2_L256": {
+          "mean": 0.0234,
+          "std": 0.0,
+          "per_seed": [
+            0.0234
+          ]
+        },
+        "nonrep_L16": {
+          "mean": 0.0723,
+          "std": 0.0,
+          "per_seed": [
+            0.0723
+          ]
+        },
+        "nonrep_L48": {
+          "mean": 0.0527,
+          "std": 0.0,
+          "per_seed": [
+            0.0527
+          ]
+        },
+        "nonrep_L128": {
+          "mean": 0.0254,
+          "std": 0.0,
+          "per_seed": [
+            0.0254
+          ]
+        },
+        "nonrep_L256": {
+          "mean": 0.0195,
+          "std": 0.0,
+          "per_seed": [
+            0.0195
+          ]
+        },
+        "layer0_total_phase_ticks_rep256": {
+          "mean": 273.0,
+          "std": 0.0,
+          "per_seed": [
+            273.0
+          ]
+        },
+        "layer0_total_phase_ticks_nonrep256": {
+          "mean": 273.0,
+          "std": 0.0,
+          "per_seed": [
+            273.0
+          ]
+        }
+      }
+    },
+    "kv_overwrite": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 313216,
+        "id_rep_overwritten_acc": {
+          "mean": 0.0195,
+          "std": 0.0,
+          "per_seed": [
+            0.0195
+          ]
+        },
+        "id_rep_stale_err": {
+          "mean": 0.0703,
+          "std": 0.0,
+          "per_seed": [
+            0.0703
+          ]
+        },
+        "id_rep_untouched_acc": {
+          "mean": 0.0625,
+          "std": 0.0,
+          "per_seed": [
+            0.0625
+          ]
+        },
+        "id_nonrep_overwritten_acc": {
+          "mean": 0.0176,
+          "std": 0.0,
+          "per_seed": [
+            0.0176
+          ]
+        },
+        "id_nonrep_stale_err": {
+          "mean": 0.1133,
+          "std": 0.0,
+          "per_seed": [
+            0.1133
+          ]
+        },
+        "id_nonrep_untouched_acc": {
+          "mean": 0.0605,
+          "std": 0.0,
+          "per_seed": [
+            0.0605
+          ]
+        },
+        "ood_rep_L256_overwritten_acc": {
+          "mean": 0.0156,
+          "std": 0.0,
+          "per_seed": [
+            0.0156
+          ]
+        },
+        "ood_rep_L256_stale_err": {
+          "mean": 0.0312,
+          "std": 0.0,
+          "per_seed": [
+            0.0312
+          ]
+        },
+        "ood_rep_L256_untouched_acc": {
+          "mean": 0.0156,
+          "std": 0.0,
+          "per_seed": [
+            0.0156
+          ]
+        },
+        "ood_updates24_nonrep_overwritten_acc": {
+          "mean": 0.0137,
+          "std": 0.0,
+          "per_seed": [
+            0.0137
+          ]
+        },
+        "ood_updates24_nonrep_stale_err": {
+          "mean": 0.1719,
+          "std": 0.0,
+          "per_seed": [
+            0.1719
+          ]
+        },
+        "ood_updates24_nonrep_untouched_acc": {
+          "mean": 0.0195,
+          "std": 0.0,
+          "per_seed": [
+            0.0195
+          ]
+        },
+        "ood_updates24_rep_overwritten_acc": {
+          "mean": 0.0117,
+          "std": 0.0,
+          "per_seed": [
+            0.0117
+          ]
+        },
+        "ood_updates24_rep_stale_err": {
+          "mean": 0.0938,
+          "std": 0.0,
+          "per_seed": [
+            0.0938
+          ]
+        },
+        "ood_updates24_rep_untouched_acc": {
+          "mean": 0.0156,
+          "std": 0.0,
+          "per_seed": [
+            0.0156
+          ]
+        }
+      }
+    },
+    "semantic_offset": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 313216,
+        "fixed1_all": {
+          "mean": 0.0117,
+          "std": 0.0,
+          "per_seed": [
+            0.0117
+          ]
+        },
+        "fixed1_interior": {
+          "mean": 0.0,
+          "std": 0.0,
+          "per_seed": [
+            0.0
+          ]
+        },
+        "id_dwell5_all": {
+          "mean": 0.25,
+          "std": 0.0,
+          "per_seed": [
+            0.25
+          ]
+        },
+        "id_dwell5_near_k12": {
+          "mean": 0.3711,
+          "std": 0.0,
+          "per_seed": [
+            0.3711
+          ]
+        },
+        "id_dwell5_interior_k468": {
+          "mean": 0.1758,
+          "std": 0.0,
+          "per_seed": [
+            0.1758
+          ]
+        },
+        "ood_dwell12_all": {
+          "mean": 0.0703,
+          "std": 0.0,
+          "per_seed": [
+            0.0703
+          ]
+        },
+        "ood_dwell12_interior_k468": {
+          "mean": 0.0293,
+          "std": 0.0,
+          "per_seed": [
+            0.0293
+          ]
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "mqar",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 313216,
+      "steps": 800,
+      "batch_size": 64,
+      "elapsed_sec": 97.7,
+      "loss_curve": [
+        4.1695,
+        4.1388,
+        4.1062,
+        4.095,
+        4.0816,
+        4.0576,
+        4.0313,
+        3.9994,
+        3.9972,
+        3.9863
+      ],
+      "metrics": {
+        "rep_L16": 0.0332,
+        "rep_L48": 0.041,
+        "rep_L128": 0.0254,
+        "rep_L256": 0.0215,
+        "rep_L384": 0.0234,
+        "motif2_L48": 0.0293,
+        "motif2_L128": 0.0234,
+        "motif2_L256": 0.0234,
+        "nonrep_L16": 0.0723,
+        "nonrep_L48": 0.0527,
+        "nonrep_L128": 0.0254,
+        "nonrep_L256": 0.0195,
+        "layer0_total_phase_ticks_rep256": 273.0,
+        "layer0_total_phase_ticks_nonrep256": 273.0
+      },
+      "gate_stats": {}
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 313216,
+      "steps": 800,
+      "batch_size": 64,
+      "elapsed_sec": 108.04,
+      "loss_curve": [
+        4.1904,
+        4.1565,
+        4.1362,
+        4.1299,
+        4.112,
+        4.0928,
+        4.0855,
+        4.0632,
+        4.0511,
+        4.0411
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.0195,
+        "id_rep_stale_err": 0.0703,
+        "id_rep_untouched_acc": 0.0625,
+        "id_nonrep_overwritten_acc": 0.0176,
+        "id_nonrep_stale_err": 0.1133,
+        "id_nonrep_untouched_acc": 0.0605,
+        "ood_rep_L256_overwritten_acc": 0.0156,
+        "ood_rep_L256_stale_err": 0.0312,
+        "ood_rep_L256_untouched_acc": 0.0156,
+        "ood_updates24_nonrep_overwritten_acc": 0.0137,
+        "ood_updates24_nonrep_stale_err": 0.1719,
+        "ood_updates24_nonrep_untouched_acc": 0.0195,
+        "ood_updates24_rep_overwritten_acc": 0.0117,
+        "ood_updates24_rep_stale_err": 0.0938,
+        "ood_updates24_rep_untouched_acc": 0.0156
+      },
+      "gate_stats": {}
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 313216,
+      "steps": 800,
+      "batch_size": 64,
+      "elapsed_sec": 85.4,
+      "loss_curve": [
+        4.1115,
+        3.5006,
+        3.2725,
+        3.1848,
+        3.1562,
+        3.0577,
+        2.9153,
+        2.8449,
+        2.7987,
+        2.8229
+      ],
+      "metrics": {
+        "fixed1_all": 0.0117,
+        "fixed1_interior": 0.0,
+        "id_dwell5_all": 0.25,
+        "id_dwell5_near_k12": 0.3711,
+        "id_dwell5_interior_k468": 0.1758,
+        "ood_dwell12_all": 0.0703,
+        "ood_dwell12_interior_k468": 0.0293
+      },
+      "gate_stats": {}
+    }
+  ]
+}

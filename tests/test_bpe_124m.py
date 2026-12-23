@@ -1,0 +1,122 @@
+"""Unit tests for the 12-layer / 124M-scale BPE State-Gated RoPE module (`bpe_124m.py`)."""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from bpe_124m import (
+    CausalBPETransformer,
+    FastEMANoveltyGate,
+    FastGramSubspaceGate,
+    ScaleAttentionArm,
+    ScaleLMConfig,
+    build_bpe_kv_overwrite_batch,
+    chunked_ema_prev_scan,
+    flash_spiral_sdpa_aligned,
+    summarize_deep_clock_hierarchy,
+)
+from state_gated_rope import sequential_ema_reference
+
+
+def test_chunked_ema_prev_scan_matches_sequential_across_chunk_boundaries() -> None:
+    """Verify two-level chunked BLAS scan matches step-by-step recurrence across multi-chunk T."""
+    torch.manual_seed(101)
+    for T in [1, 17, 128, 129, 256, 391, 520]:
+        u = torch.randn(2, 4, T, 16)
+        gamma = torch.tensor([0.18, 0.50, 0.81, 0.92])
+        s_prev, last_state = chunked_ema_prev_scan(u, gamma, chunk_size=64)
+
+        s_seq = sequential_ema_reference(u, gamma.view(1, 4, 1, 1))
+        zero_first = torch.zeros(2, 4, 1, 16)
+        expected_prev = torch.cat([zero_first, s_seq[:, :, :-1, :]], dim=2)
+        expected_last = s_seq[:, :, -1, :]
+
+        assert (s_prev - expected_prev).abs().max().item() < 1e-5, f"T={T} s_prev mismatch"
+        assert (last_state - expected_last).abs().max().item() < 1e-5, f"T={T} last_state mismatch"
+
+
+def test_flash_spiral_sdpa_aligned_matches_explicit_causal_decay() -> None:
+    """Verify 16-aligned (`64 -> 80`) FlashAttention spiral trick matches exact O(T^2) decay mask."""
+    torch.manual_seed(202)
+    B, H, T, D = 2, 4, 33, 64
+    q = torch.randn(B, H, T, D)
+    k = torch.randn(B, H, T, D)
+    v = torch.randn(B, H, T, D)
+    clock = torch.cumsum(torch.rand(B, H, T), dim=-1)
+    lambdas = torch.tensor([0.005, 0.02, 0.05, 0.10])
+
+    out_aligned = flash_spiral_sdpa_aligned(q, k, v, clock, lambdas, align_multiple=16)
+
+    diff = -lambdas.view(1, H, 1, 1) * (clock.unsqueeze(-1) - clock.unsqueeze(-2))
+    mask = torch.triu(torch.ones(T, T, dtype=torch.bool), diagonal=1)
+    bias = diff.masked_fill(mask.view(1, 1, T, T), float("-inf"))
+    out_ref = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, is_causal=False)
+
+    assert (out_aligned - out_ref).abs().max().item() < 1e-5
+
+
+def test_124m_config_parameter_matching_and_causality() -> None:
+    """Verify 124M parameter matching (<0.02% spread) and strict causality on all scale arms."""
+    cfg_124m = ScaleLMConfig()  # 12L, d=768, H=12, V=50304 -> ~124.4M params
+    # Compute exact parameter counts analytically via lightweight meta device!
+    counts = {}
+    for arm in ScaleAttentionArm.VALID_ARMS:
+        with torch.device("meta"):
+            m = CausalBPETransformer(cfg_124m, arm=arm)
+            counts[arm] = m.count_parameters()
+
+    base_p = counts["standard_rope"]
+    assert 120_000_000 < base_p < 130_000_000, f"Unexpected 124M param count: {base_p}"
+    for arm, p in counts.items():
+        rel_diff = abs(p - base_p) / base_p
+        assert rel_diff < 0.0002, f"Param mismatch on {arm}: {p} vs {base_p} ({rel_diff:.6f})"
+
+    # Small real-tensor causality + gradient check across all arms
+    cfg_mini = ScaleLMConfig(vocab_size=256, d_model=64, n_heads=4, n_layers=3, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    for arm in ScaleAttentionArm.VALID_ARMS:
+        model = CausalBPETransformer(cfg_mini, arm=arm)
+        x1 = torch.randint(0, 256, (2, 40))
+        x2 = x1.clone()
+        x2[:, 25:] = torch.randint(0, 256, (2, 15))
+
+        logits1, _, _ = model(x1, targets=x1)
+        logits2, _, _ = model(x2, targets=x2)
+        assert (logits1[:, :25, :] - logits2[:, :25, :]).abs().max().item() < 1e-5, f"Causality broken on {arm}"
+
+        _, loss, diag = model(x1, targets=x1, return_diagnostics=True)
+        assert loss is not None and diag is not None and len(diag) == 3
+        loss.backward()
+        for name, param in model.named_parameters():
+            assert param.grad is not None and torch.isfinite(param.grad).all(), f"Bad grad {arm}:{name}"
+
+
+def test_bpe_kv_overwrite_and_deep_clock_diagnostics() -> None:
+    rng = np.random.default_rng(7)
+    filler = rng.integers(10, 200, size=5000, dtype=np.uint16)
+    x, y, stale = build_bpe_kv_overwrite_batch(
+        filler_tokens=filler,
+        key_tokens=list(range(200, 210)),
+        val_tokens=list(range(210, 220)),
+        cue_prefix=[221, 222],
+        cue_assign=[223],
+        cue_query=[224, 222],
+        batch_size=4,
+        target_seq_len=256,
+        n_keys=6,
+        n_updates=8,
+        filler_mode="prose",
+        query_split="overwritten",
+        rng=rng,
+    )
+    assert x.shape == (4, 256) and y.shape == (4,)
+    assert all(len(s) >= 1 and int(y[i].item()) not in s for i, s in enumerate(stale))
+
+    cfg_mini = ScaleLMConfig(vocab_size=256, d_model=64, n_heads=4, n_layers=4, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    model = CausalBPETransformer(cfg_mini, arm="v2_spiral_qkv")
+    bm = (torch.rand(4, 256) > 0.8).float()
+    report = summarize_deep_clock_hierarchy(model, x, boundary_mask=bm)
+    assert report["has_learned_gate"] is True
+    assert report["n_layers"] == 4
+    assert "boundary_ratio" in report["layers"][0]

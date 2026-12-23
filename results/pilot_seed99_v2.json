@@ -1,0 +1,404 @@
+{
+  "config": {
+    "tasks": [
+      "mqar",
+      "kv_overwrite",
+      "semantic_offset"
+    ],
+    "arms": [
+      "standard_rope"
+    ],
+    "seeds": [
+      99
+    ],
+    "steps": 2000,
+    "batch_size": 64,
+    "n_eval": 512,
+    "device": "cpu",
+    "workers": 3,
+    "out": "results/pilot_seed99_v2.json"
+  },
+  "total_wall_sec": 122.67,
+  "summary": {
+    "mqar": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 82880,
+        "rep_L16": {
+          "mean": 0.9277,
+          "std": 0.0,
+          "per_seed": [
+            0.9277
+          ]
+        },
+        "rep_L48": {
+          "mean": 0.9199,
+          "std": 0.0,
+          "per_seed": [
+            0.9199
+          ]
+        },
+        "rep_L128": {
+          "mean": 0.5332,
+          "std": 0.0,
+          "per_seed": [
+            0.5332
+          ]
+        },
+        "rep_L256": {
+          "mean": 0.1836,
+          "std": 0.0,
+          "per_seed": [
+            0.1836
+          ]
+        },
+        "rep_L384": {
+          "mean": 0.0352,
+          "std": 0.0,
+          "per_seed": [
+            0.0352
+          ]
+        },
+        "motif2_L48": {
+          "mean": 0.9395,
+          "std": 0.0,
+          "per_seed": [
+            0.9395
+          ]
+        },
+        "motif2_L128": {
+          "mean": 0.584,
+          "std": 0.0,
+          "per_seed": [
+            0.584
+          ]
+        },
+        "motif2_L256": {
+          "mean": 0.1777,
+          "std": 0.0,
+          "per_seed": [
+            0.1777
+          ]
+        },
+        "nonrep_L16": {
+          "mean": 0.9434,
+          "std": 0.0,
+          "per_seed": [
+            0.9434
+          ]
+        },
+        "nonrep_L48": {
+          "mean": 0.9473,
+          "std": 0.0,
+          "per_seed": [
+            0.9473
+          ]
+        },
+        "nonrep_L128": {
+          "mean": 0.5996,
+          "std": 0.0,
+          "per_seed": [
+            0.5996
+          ]
+        },
+        "nonrep_L256": {
+          "mean": 0.2168,
+          "std": 0.0,
+          "per_seed": [
+            0.2168
+          ]
+        },
+        "layer0_total_phase_ticks_rep256": {
+          "mean": 273.0,
+          "std": 0.0,
+          "per_seed": [
+            273.0
+          ]
+        },
+        "layer0_total_phase_ticks_nonrep256": {
+          "mean": 273.0,
+          "std": 0.0,
+          "per_seed": [
+            273.0
+          ]
+        }
+      }
+    },
+    "kv_overwrite": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 82880,
+        "id_rep_overwritten_acc": {
+          "mean": 0.8867,
+          "std": 0.0,
+          "per_seed": [
+            0.8867
+          ]
+        },
+        "id_rep_stale_err": {
+          "mean": 0.0703,
+          "std": 0.0,
+          "per_seed": [
+            0.0703
+          ]
+        },
+        "id_rep_untouched_acc": {
+          "mean": 0.8262,
+          "std": 0.0,
+          "per_seed": [
+            0.8262
+          ]
+        },
+        "id_nonrep_overwritten_acc": {
+          "mean": 0.8926,
+          "std": 0.0,
+          "per_seed": [
+            0.8926
+          ]
+        },
+        "id_nonrep_stale_err": {
+          "mean": 0.0703,
+          "std": 0.0,
+          "per_seed": [
+            0.0703
+          ]
+        },
+        "id_nonrep_untouched_acc": {
+          "mean": 0.8594,
+          "std": 0.0,
+          "per_seed": [
+            0.8594
+          ]
+        },
+        "ood_rep_L256_overwritten_acc": {
+          "mean": 0.1602,
+          "std": 0.0,
+          "per_seed": [
+            0.1602
+          ]
+        },
+        "ood_rep_L256_stale_err": {
+          "mean": 0.0488,
+          "std": 0.0,
+          "per_seed": [
+            0.0488
+          ]
+        },
+        "ood_rep_L256_untouched_acc": {
+          "mean": 0.0254,
+          "std": 0.0,
+          "per_seed": [
+            0.0254
+          ]
+        },
+        "ood_updates24_nonrep_overwritten_acc": {
+          "mean": 0.666,
+          "std": 0.0,
+          "per_seed": [
+            0.666
+          ]
+        },
+        "ood_updates24_nonrep_stale_err": {
+          "mean": 0.1738,
+          "std": 0.0,
+          "per_seed": [
+            0.1738
+          ]
+        },
+        "ood_updates24_nonrep_untouched_acc": {
+          "mean": 0.3672,
+          "std": 0.0,
+          "per_seed": [
+            0.3672
+          ]
+        },
+        "ood_updates24_rep_overwritten_acc": {
+          "mean": 0.4961,
+          "std": 0.0,
+          "per_seed": [
+            0.4961
+          ]
+        },
+        "ood_updates24_rep_stale_err": {
+          "mean": 0.1758,
+          "std": 0.0,
+          "per_seed": [
+            0.1758
+          ]
+        },
+        "ood_updates24_rep_untouched_acc": {
+          "mean": 0.0234,
+          "std": 0.0,
+          "per_seed": [
+            0.0234
+          ]
+        }
+      }
+    },
+    "semantic_offset": {
+      "standard_rope": {
+        "n_seeds": 1,
+        "params": 82880,
+        "fixed1_all": {
+          "mean": 0.6934,
+          "std": 0.0,
+          "per_seed": [
+            0.6934
+          ]
+        },
+        "fixed1_interior": {
+          "mean": 0.998,
+          "std": 0.0,
+          "per_seed": [
+            0.998
+          ]
+        },
+        "id_dwell5_all": {
+          "mean": 0.2559,
+          "std": 0.0,
+          "per_seed": [
+            0.2559
+          ]
+        },
+        "id_dwell5_near_k12": {
+          "mean": 0.3594,
+          "std": 0.0,
+          "per_seed": [
+            0.3594
+          ]
+        },
+        "id_dwell5_interior_k468": {
+          "mean": 0.1309,
+          "std": 0.0,
+          "per_seed": [
+            0.1309
+          ]
+        },
+        "ood_dwell12_all": {
+          "mean": 0.0664,
+          "std": 0.0,
+          "per_seed": [
+            0.0664
+          ]
+        },
+        "ood_dwell12_interior_k468": {
+          "mean": 0.0078,
+          "std": 0.0,
+          "per_seed": [
+            0.0078
+          ]
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "mqar",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 82880,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 110.52,
+      "loss_curve": [
+        3.747,
+        2.5464,
+        0.4182,
+        0.2885,
+        0.3044,
+        0.2388,
+        0.2131,
+        0.1868,
+        0.1642,
+        0.1589
+      ],
+      "metrics": {
+        "rep_L16": 0.9277,
+        "rep_L48": 0.9199,
+        "rep_L128": 0.5332,
+        "rep_L256": 0.1836,
+        "rep_L384": 0.0352,
+        "motif2_L48": 0.9395,
+        "motif2_L128": 0.584,
+        "motif2_L256": 0.1777,
+        "nonrep_L16": 0.9434,
+        "nonrep_L48": 0.9473,
+        "nonrep_L128": 0.5996,
+        "nonrep_L256": 0.2168,
+        "layer0_total_phase_ticks_rep256": 273.0,
+        "layer0_total_phase_ticks_nonrep256": 273.0
+      },
+      "gate_stats": {}
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 82880,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 120.69,
+      "loss_curve": [
+        3.7432,
+        3.0746,
+        0.8735,
+        0.5006,
+        0.855,
+        0.7012,
+        0.5885,
+        0.5427,
+        0.5019,
+        0.4951
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.8867,
+        "id_rep_stale_err": 0.0703,
+        "id_rep_untouched_acc": 0.8262,
+        "id_nonrep_overwritten_acc": 0.8926,
+        "id_nonrep_stale_err": 0.0703,
+        "id_nonrep_untouched_acc": 0.8594,
+        "ood_rep_L256_overwritten_acc": 0.1602,
+        "ood_rep_L256_stale_err": 0.0488,
+        "ood_rep_L256_untouched_acc": 0.0254,
+        "ood_updates24_nonrep_overwritten_acc": 0.666,
+        "ood_updates24_nonrep_stale_err": 0.1738,
+        "ood_updates24_nonrep_untouched_acc": 0.3672,
+        "ood_updates24_rep_overwritten_acc": 0.4961,
+        "ood_updates24_rep_stale_err": 0.1758,
+        "ood_updates24_rep_untouched_acc": 0.0234
+      },
+      "gate_stats": {}
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "standard_rope",
+      "seed": 99,
+      "params": 82880,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 95.93,
+      "loss_curve": [
+        2.6673,
+        1.9118,
+        3.1497,
+        2.9753,
+        2.8668,
+        2.7897,
+        2.6954,
+        2.6084,
+        2.5459,
+        2.4919
+      ],
+      "metrics": {
+        "fixed1_all": 0.6934,
+        "fixed1_interior": 0.998,
+        "id_dwell5_all": 0.2559,
+        "id_dwell5_near_k12": 0.3594,
+        "id_dwell5_interior_k468": 0.1309,
+        "ood_dwell12_all": 0.0664,
+        "ood_dwell12_interior_k468": 0.0078
+      },
+      "gate_stats": {}
+    }
+  ]
+}

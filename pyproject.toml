@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "state-gated-rope"
+version = "0.2.0"
+description = "Helical State-Gated RoPE: Redundancy-aware semantic phase clocks and FlashAttention-compatible Value rotation"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "torch>=2.2",
+]
+
+[project.optional-dependencies]
+scale = [
+    "modal>=0.65",
+    "tiktoken>=0.7",
+    "datasets>=2.18",
+    "triton>=3.0; platform_system == 'Linux'",
+]
+dev = [
+    "pytest>=7.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["state_gated_rope*"]

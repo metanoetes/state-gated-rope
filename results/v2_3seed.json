@@ -1,0 +1,3123 @@
+{
+  "config": {
+    "tasks": [
+      "mqar",
+      "kv_overwrite",
+      "semantic_offset"
+    ],
+    "arms": [
+      "v2_spiral_qkv",
+      "v2_gram_qkv",
+      "v2_full_qkv"
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "steps": 2000,
+    "batch_size": 64,
+    "n_eval": 1024,
+    "device": "cpu",
+    "workers": 6,
+    "out": "results/v2_3seed.json"
+  },
+  "total_wall_sec": 2188.18,
+  "summary": {
+    "mqar": {
+      "v2_spiral_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "rep_L16": {
+          "mean": 0.9431,
+          "std": 0.0005,
+          "per_seed": [
+            0.9434,
+            0.9424,
+            0.9434
+          ]
+        },
+        "rep_L48": {
+          "mean": 0.9511,
+          "std": 0.0052,
+          "per_seed": [
+            0.9521,
+            0.957,
+            0.9443
+          ]
+        },
+        "rep_L128": {
+          "mean": 0.9476,
+          "std": 0.004,
+          "per_seed": [
+            0.9521,
+            0.9482,
+            0.9424
+          ]
+        },
+        "rep_L256": {
+          "mean": 0.9333,
+          "std": 0.0072,
+          "per_seed": [
+            0.9297,
+            0.9434,
+            0.9268
+          ]
+        },
+        "rep_L384": {
+          "mean": 0.9147,
+          "std": 0.0024,
+          "per_seed": [
+            0.9121,
+            0.9141,
+            0.918
+          ]
+        },
+        "motif2_L48": {
+          "mean": 0.9515,
+          "std": 0.0012,
+          "per_seed": [
+            0.9502,
+            0.9512,
+            0.9531
+          ]
+        },
+        "motif2_L128": {
+          "mean": 0.9371,
+          "std": 0.0023,
+          "per_seed": [
+            0.9404,
+            0.9355,
+            0.9355
+          ]
+        },
+        "motif2_L256": {
+          "mean": 0.9411,
+          "std": 0.003,
+          "per_seed": [
+            0.9453,
+            0.9385,
+            0.9395
+          ]
+        },
+        "nonrep_L16": {
+          "mean": 0.9479,
+          "std": 0.0004,
+          "per_seed": [
+            0.9482,
+            0.9473,
+            0.9482
+          ]
+        },
+        "nonrep_L48": {
+          "mean": 0.9515,
+          "std": 0.0039,
+          "per_seed": [
+            0.9492,
+            0.9482,
+            0.957
+          ]
+        },
+        "nonrep_L128": {
+          "mean": 0.9437,
+          "std": 0.0033,
+          "per_seed": [
+            0.9482,
+            0.9424,
+            0.9404
+          ]
+        },
+        "nonrep_L256": {
+          "mean": 0.958,
+          "std": 0.0021,
+          "per_seed": [
+            0.957,
+            0.9609,
+            0.9561
+          ]
+        },
+        "layer0_total_phase_ticks_rep256": {
+          "mean": 49.8867,
+          "std": 1.197,
+          "per_seed": [
+            49.95,
+            51.32,
+            48.39
+          ]
+        },
+        "layer0_total_phase_ticks_nonrep256": {
+          "mean": 224.8133,
+          "std": 4.841,
+          "per_seed": [
+            223.81,
+            231.18,
+            219.45
+          ]
+        }
+      },
+      "v2_gram_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "rep_L16": {
+          "mean": 0.9469,
+          "std": 0.0072,
+          "per_seed": [
+            0.9551,
+            0.9482,
+            0.9375
+          ]
+        },
+        "rep_L48": {
+          "mean": 0.9463,
+          "std": 0.0014,
+          "per_seed": [
+            0.9443,
+            0.9473,
+            0.9473
+          ]
+        },
+        "rep_L128": {
+          "mean": 0.9359,
+          "std": 0.0108,
+          "per_seed": [
+            0.9287,
+            0.9512,
+            0.9277
+          ]
+        },
+        "rep_L256": {
+          "mean": 0.8532,
+          "std": 0.0638,
+          "per_seed": [
+            0.7656,
+            0.916,
+            0.8779
+          ]
+        },
+        "rep_L384": {
+          "mean": 0.7406,
+          "std": 0.1099,
+          "per_seed": [
+            0.5908,
+            0.8516,
+            0.7793
+          ]
+        },
+        "motif2_L48": {
+          "mean": 0.9495,
+          "std": 0.0032,
+          "per_seed": [
+            0.9453,
+            0.9502,
+            0.9531
+          ]
+        },
+        "motif2_L128": {
+          "mean": 0.9121,
+          "std": 0.0194,
+          "per_seed": [
+            0.9053,
+            0.9385,
+            0.8926
+          ]
+        },
+        "motif2_L256": {
+          "mean": 0.7588,
+          "std": 0.1008,
+          "per_seed": [
+            0.6885,
+            0.9014,
+            0.6865
+          ]
+        },
+        "nonrep_L16": {
+          "mean": 0.9531,
+          "std": 0.0042,
+          "per_seed": [
+            0.959,
+            0.9492,
+            0.9512
+          ]
+        },
+        "nonrep_L48": {
+          "mean": 0.9577,
+          "std": 0.0018,
+          "per_seed": [
+            0.959,
+            0.959,
+            0.9551
+          ]
+        },
+        "nonrep_L128": {
+          "mean": 0.917,
+          "std": 0.0139,
+          "per_seed": [
+            0.9092,
+            0.9365,
+            0.9053
+          ]
+        },
+        "nonrep_L256": {
+          "mean": 0.7741,
+          "std": 0.1372,
+          "per_seed": [
+            0.7695,
+            0.9443,
+            0.6084
+          ]
+        },
+        "layer0_total_phase_ticks_rep256": {
+          "mean": 70.11,
+          "std": 10.138,
+          "per_seed": [
+            76.66,
+            77.88,
+            55.79
+          ]
+        },
+        "layer0_total_phase_ticks_nonrep256": {
+          "mean": 210.6633,
+          "std": 2.9709,
+          "per_seed": [
+            206.57,
+            211.89,
+            213.53
+          ]
+        }
+      },
+      "v2_full_qkv": {
+        "n_seeds": 3,
+        "params": 82912,
+        "rep_L16": {
+          "mean": 0.9453,
+          "std": 0.004,
+          "per_seed": [
+            0.9502,
+            0.9404,
+            0.9453
+          ]
+        },
+        "rep_L48": {
+          "mean": 0.9495,
+          "std": 0.0036,
+          "per_seed": [
+            0.9453,
+            0.9541,
+            0.9492
+          ]
+        },
+        "rep_L128": {
+          "mean": 0.944,
+          "std": 0.0028,
+          "per_seed": [
+            0.9443,
+            0.9473,
+            0.9404
+          ]
+        },
+        "rep_L256": {
+          "mean": 0.9323,
+          "std": 0.0094,
+          "per_seed": [
+            0.9277,
+            0.9453,
+            0.9238
+          ]
+        },
+        "rep_L384": {
+          "mean": 0.9134,
+          "std": 0.0202,
+          "per_seed": [
+            0.8848,
+            0.9277,
+            0.9277
+          ]
+        },
+        "motif2_L48": {
+          "mean": 0.9548,
+          "std": 0.006,
+          "per_seed": [
+            0.9551,
+            0.9473,
+            0.9619
+          ]
+        },
+        "motif2_L128": {
+          "mean": 0.9333,
+          "std": 0.0009,
+          "per_seed": [
+            0.9326,
+            0.9346,
+            0.9326
+          ]
+        },
+        "motif2_L256": {
+          "mean": 0.9407,
+          "std": 0.0044,
+          "per_seed": [
+            0.9404,
+            0.9463,
+            0.9355
+          ]
+        },
+        "nonrep_L16": {
+          "mean": 0.9489,
+          "std": 0.0017,
+          "per_seed": [
+            0.9473,
+            0.9512,
+            0.9482
+          ]
+        },
+        "nonrep_L48": {
+          "mean": 0.9521,
+          "std": 0.0032,
+          "per_seed": [
+            0.9521,
+            0.9561,
+            0.9482
+          ]
+        },
+        "nonrep_L128": {
+          "mean": 0.9453,
+          "std": 0.0021,
+          "per_seed": [
+            0.9434,
+            0.9482,
+            0.9443
+          ]
+        },
+        "nonrep_L256": {
+          "mean": 0.9635,
+          "std": 0.0017,
+          "per_seed": [
+            0.9658,
+            0.9629,
+            0.9619
+          ]
+        },
+        "layer0_total_phase_ticks_rep256": {
+          "mean": 68.62,
+          "std": 9.5126,
+          "per_seed": [
+            68.74,
+            80.21,
+            56.91
+          ]
+        },
+        "layer0_total_phase_ticks_nonrep256": {
+          "mean": 218.99,
+          "std": 3.0011,
+          "per_seed": [
+            217.89,
+            223.09,
+            215.99
+          ]
+        }
+      }
+    },
+    "kv_overwrite": {
+      "v2_spiral_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "id_rep_overwritten_acc": {
+          "mean": 0.9307,
+          "std": 0.0072,
+          "per_seed": [
+            0.9219,
+            0.9395,
+            0.9307
+          ]
+        },
+        "id_rep_stale_err": {
+          "mean": 0.0319,
+          "std": 0.0053,
+          "per_seed": [
+            0.0352,
+            0.0244,
+            0.0361
+          ]
+        },
+        "id_rep_untouched_acc": {
+          "mean": 0.8424,
+          "std": 0.0032,
+          "per_seed": [
+            0.8379,
+            0.8447,
+            0.8447
+          ]
+        },
+        "id_nonrep_overwritten_acc": {
+          "mean": 0.9144,
+          "std": 0.0122,
+          "per_seed": [
+            0.9053,
+            0.9316,
+            0.9062
+          ]
+        },
+        "id_nonrep_stale_err": {
+          "mean": 0.0475,
+          "std": 0.0087,
+          "per_seed": [
+            0.0537,
+            0.0352,
+            0.0537
+          ]
+        },
+        "id_nonrep_untouched_acc": {
+          "mean": 0.8135,
+          "std": 0.0078,
+          "per_seed": [
+            0.8242,
+            0.8057,
+            0.8105
+          ]
+        },
+        "ood_rep_L256_overwritten_acc": {
+          "mean": 0.8161,
+          "std": 0.0251,
+          "per_seed": [
+            0.7852,
+            0.8164,
+            0.8467
+          ]
+        },
+        "ood_rep_L256_stale_err": {
+          "mean": 0.1296,
+          "std": 0.0315,
+          "per_seed": [
+            0.168,
+            0.1299,
+            0.0908
+          ]
+        },
+        "ood_rep_L256_untouched_acc": {
+          "mean": 0.8415,
+          "std": 0.0106,
+          "per_seed": [
+            0.8564,
+            0.833,
+            0.835
+          ]
+        },
+        "ood_updates24_nonrep_overwritten_acc": {
+          "mean": 0.8652,
+          "std": 0.0251,
+          "per_seed": [
+            0.832,
+            0.8926,
+            0.8711
+          ]
+        },
+        "ood_updates24_nonrep_stale_err": {
+          "mean": 0.0837,
+          "std": 0.0197,
+          "per_seed": [
+            0.1094,
+            0.0615,
+            0.0801
+          ]
+        },
+        "ood_updates24_nonrep_untouched_acc": {
+          "mean": 0.6774,
+          "std": 0.013,
+          "per_seed": [
+            0.665,
+            0.6719,
+            0.6953
+          ]
+        },
+        "ood_updates24_rep_overwritten_acc": {
+          "mean": 0.8574,
+          "std": 0.0242,
+          "per_seed": [
+            0.8232,
+            0.874,
+            0.875
+          ]
+        },
+        "ood_updates24_rep_stale_err": {
+          "mean": 0.0869,
+          "std": 0.0236,
+          "per_seed": [
+            0.1201,
+            0.0674,
+            0.0732
+          ]
+        },
+        "ood_updates24_rep_untouched_acc": {
+          "mean": 0.6774,
+          "std": 0.0066,
+          "per_seed": [
+            0.6709,
+            0.6748,
+            0.6865
+          ]
+        }
+      },
+      "v2_gram_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "id_rep_overwritten_acc": {
+          "mean": 0.9238,
+          "std": 0.0088,
+          "per_seed": [
+            0.9346,
+            0.9238,
+            0.9131
+          ]
+        },
+        "id_rep_stale_err": {
+          "mean": 0.0368,
+          "std": 0.0108,
+          "per_seed": [
+            0.0244,
+            0.0352,
+            0.0508
+          ]
+        },
+        "id_rep_untouched_acc": {
+          "mean": 0.8438,
+          "std": 0.0016,
+          "per_seed": [
+            0.8438,
+            0.8418,
+            0.8457
+          ]
+        },
+        "id_nonrep_overwritten_acc": {
+          "mean": 0.9075,
+          "std": 0.0122,
+          "per_seed": [
+            0.8984,
+            0.8994,
+            0.9248
+          ]
+        },
+        "id_nonrep_stale_err": {
+          "mean": 0.0553,
+          "std": 0.0117,
+          "per_seed": [
+            0.0664,
+            0.0605,
+            0.0391
+          ]
+        },
+        "id_nonrep_untouched_acc": {
+          "mean": 0.8135,
+          "std": 0.0035,
+          "per_seed": [
+            0.8164,
+            0.8086,
+            0.8154
+          ]
+        },
+        "ood_rep_L256_overwritten_acc": {
+          "mean": 0.7272,
+          "std": 0.1629,
+          "per_seed": [
+            0.8525,
+            0.832,
+            0.4971
+          ]
+        },
+        "ood_rep_L256_stale_err": {
+          "mean": 0.1696,
+          "std": 0.0888,
+          "per_seed": [
+            0.0996,
+            0.1143,
+            0.2949
+          ]
+        },
+        "ood_rep_L256_untouched_acc": {
+          "mean": 0.8073,
+          "std": 0.0367,
+          "per_seed": [
+            0.8271,
+            0.8389,
+            0.7559
+          ]
+        },
+        "ood_updates24_nonrep_overwritten_acc": {
+          "mean": 0.8024,
+          "std": 0.0415,
+          "per_seed": [
+            0.8105,
+            0.748,
+            0.8486
+          ]
+        },
+        "ood_updates24_nonrep_stale_err": {
+          "mean": 0.1305,
+          "std": 0.0285,
+          "per_seed": [
+            0.1221,
+            0.1689,
+            0.1006
+          ]
+        },
+        "ood_updates24_nonrep_untouched_acc": {
+          "mean": 0.7448,
+          "std": 0.0051,
+          "per_seed": [
+            0.7412,
+            0.752,
+            0.7412
+          ]
+        },
+        "ood_updates24_rep_overwritten_acc": {
+          "mean": 0.7604,
+          "std": 0.1106,
+          "per_seed": [
+            0.8496,
+            0.8271,
+            0.6045
+          ]
+        },
+        "ood_updates24_rep_stale_err": {
+          "mean": 0.1768,
+          "std": 0.1119,
+          "per_seed": [
+            0.0967,
+            0.0986,
+            0.335
+          ]
+        },
+        "ood_updates24_rep_untouched_acc": {
+          "mean": 0.6894,
+          "std": 0.0133,
+          "per_seed": [
+            0.6777,
+            0.708,
+            0.6826
+          ]
+        }
+      },
+      "v2_full_qkv": {
+        "n_seeds": 3,
+        "params": 82912,
+        "id_rep_overwritten_acc": {
+          "mean": 0.9202,
+          "std": 0.0012,
+          "per_seed": [
+            0.9199,
+            0.9219,
+            0.9189
+          ]
+        },
+        "id_rep_stale_err": {
+          "mean": 0.0387,
+          "std": 0.0009,
+          "per_seed": [
+            0.0381,
+            0.04,
+            0.0381
+          ]
+        },
+        "id_rep_untouched_acc": {
+          "mean": 0.8402,
+          "std": 0.0009,
+          "per_seed": [
+            0.8408,
+            0.8408,
+            0.8389
+          ]
+        },
+        "id_nonrep_overwritten_acc": {
+          "mean": 0.8952,
+          "std": 0.0026,
+          "per_seed": [
+            0.8916,
+            0.8965,
+            0.8975
+          ]
+        },
+        "id_nonrep_stale_err": {
+          "mean": 0.0651,
+          "std": 0.0004,
+          "per_seed": [
+            0.0654,
+            0.0654,
+            0.0645
+          ]
+        },
+        "id_nonrep_untouched_acc": {
+          "mean": 0.819,
+          "std": 0.0036,
+          "per_seed": [
+            0.8145,
+            0.8232,
+            0.8193
+          ]
+        },
+        "ood_rep_L256_overwritten_acc": {
+          "mean": 0.8545,
+          "std": 0.0299,
+          "per_seed": [
+            0.8711,
+            0.8799,
+            0.8125
+          ]
+        },
+        "ood_rep_L256_stale_err": {
+          "mean": 0.1039,
+          "std": 0.0309,
+          "per_seed": [
+            0.084,
+            0.0801,
+            0.1475
+          ]
+        },
+        "ood_rep_L256_untouched_acc": {
+          "mean": 0.8379,
+          "std": 0.0037,
+          "per_seed": [
+            0.834,
+            0.8369,
+            0.8428
+          ]
+        },
+        "ood_updates24_nonrep_overwritten_acc": {
+          "mean": 0.833,
+          "std": 0.0151,
+          "per_seed": [
+            0.8535,
+            0.8174,
+            0.8281
+          ]
+        },
+        "ood_updates24_nonrep_stale_err": {
+          "mean": 0.1087,
+          "std": 0.0132,
+          "per_seed": [
+            0.0918,
+            0.124,
+            0.1104
+          ]
+        },
+        "ood_updates24_nonrep_untouched_acc": {
+          "mean": 0.7132,
+          "std": 0.014,
+          "per_seed": [
+            0.6953,
+            0.7295,
+            0.7148
+          ]
+        },
+        "ood_updates24_rep_overwritten_acc": {
+          "mean": 0.8493,
+          "std": 0.0188,
+          "per_seed": [
+            0.8477,
+            0.873,
+            0.8271
+          ]
+        },
+        "ood_updates24_rep_stale_err": {
+          "mean": 0.098,
+          "std": 0.018,
+          "per_seed": [
+            0.0996,
+            0.0752,
+            0.1191
+          ]
+        },
+        "ood_updates24_rep_untouched_acc": {
+          "mean": 0.6774,
+          "std": 0.016,
+          "per_seed": [
+            0.6787,
+            0.6572,
+            0.6963
+          ]
+        }
+      }
+    },
+    "semantic_offset": {
+      "v2_spiral_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "fixed1_all": {
+          "mean": 0.9961,
+          "std": 0.0032,
+          "per_seed": [
+            1.0,
+            0.9922,
+            0.9961
+          ]
+        },
+        "fixed1_interior": {
+          "mean": 0.9902,
+          "std": 0.0057,
+          "per_seed": [
+            0.998,
+            0.9883,
+            0.9844
+          ]
+        },
+        "id_dwell5_all": {
+          "mean": 0.9948,
+          "std": 0.0017,
+          "per_seed": [
+            0.9971,
+            0.9932,
+            0.9941
+          ]
+        },
+        "id_dwell5_near_k12": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "id_dwell5_interior_k468": {
+          "mean": 0.9915,
+          "std": 0.0046,
+          "per_seed": [
+            0.998,
+            0.9873,
+            0.9893
+          ]
+        },
+        "ood_dwell12_all": {
+          "mean": 0.9954,
+          "std": 0.0044,
+          "per_seed": [
+            0.999,
+            0.998,
+            0.9893
+          ]
+        },
+        "ood_dwell12_interior_k468": {
+          "mean": 0.9922,
+          "std": 0.0021,
+          "per_seed": [
+            0.9951,
+            0.9902,
+            0.9912
+          ]
+        }
+      },
+      "v2_gram_qkv": {
+        "n_seeds": 3,
+        "params": 82904,
+        "fixed1_all": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "fixed1_interior": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "id_dwell5_all": {
+          "mean": 0.9974,
+          "std": 0.0018,
+          "per_seed": [
+            0.9961,
+            1.0,
+            0.9961
+          ]
+        },
+        "id_dwell5_near_k12": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "id_dwell5_interior_k468": {
+          "mean": 0.9977,
+          "std": 0.0012,
+          "per_seed": [
+            0.9961,
+            0.998,
+            0.999
+          ]
+        },
+        "ood_dwell12_all": {
+          "mean": 0.9964,
+          "std": 0.0018,
+          "per_seed": [
+            0.9951,
+            0.999,
+            0.9951
+          ]
+        },
+        "ood_dwell12_interior_k468": {
+          "mean": 0.9951,
+          "std": 0.0021,
+          "per_seed": [
+            0.9922,
+            0.9971,
+            0.9961
+          ]
+        }
+      },
+      "v2_full_qkv": {
+        "n_seeds": 3,
+        "params": 82912,
+        "fixed1_all": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "fixed1_interior": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "id_dwell5_all": {
+          "mean": 0.9977,
+          "std": 0.0004,
+          "per_seed": [
+            0.998,
+            0.9971,
+            0.998
+          ]
+        },
+        "id_dwell5_near_k12": {
+          "mean": 1.0,
+          "std": 0.0,
+          "per_seed": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "id_dwell5_interior_k468": {
+          "mean": 0.9967,
+          "std": 0.0012,
+          "per_seed": [
+            0.998,
+            0.9971,
+            0.9951
+          ]
+        },
+        "ood_dwell12_all": {
+          "mean": 0.998,
+          "std": 0.0008,
+          "per_seed": [
+            0.999,
+            0.998,
+            0.9971
+          ]
+        },
+        "ood_dwell12_interior_k468": {
+          "mean": 0.9935,
+          "std": 0.0023,
+          "per_seed": [
+            0.9951,
+            0.9951,
+            0.9902
+          ]
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "mqar",
+      "arm": "v2_spiral_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 483.25,
+      "loss_curve": [
+        3.6737,
+        0.773,
+        0.3166,
+        0.2457,
+        0.2118,
+        0.1902,
+        0.1585,
+        0.1389,
+        0.1221,
+        0.1153
+      ],
+      "metrics": {
+        "rep_L16": 0.9434,
+        "rep_L48": 0.9521,
+        "rep_L128": 0.9521,
+        "rep_L256": 0.9297,
+        "rep_L384": 0.9121,
+        "motif2_L48": 0.9502,
+        "motif2_L128": 0.9404,
+        "motif2_L256": 0.9453,
+        "nonrep_L16": 0.9482,
+        "nonrep_L48": 0.9492,
+        "nonrep_L128": 0.9482,
+        "nonrep_L256": 0.957,
+        "layer0_total_phase_ticks_rep256": 49.95,
+        "layer0_total_phase_ticks_nonrep256": 223.81
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.214,
+          0.28,
+          0.612,
+          0.856
+        ],
+        "L0_kappas": [
+          1.137,
+          0.924,
+          1.25,
+          2.539
+        ],
+        "L0_spiral_lambdas": [
+          0.0472,
+          0.0834,
+          0.1993,
+          0.4579
+        ],
+        "L1_gammas": [
+          0.297,
+          0.433,
+          0.545,
+          0.737
+        ],
+        "L1_kappas": [
+          0.532,
+          0.583,
+          0.541,
+          0.499
+        ],
+        "L1_spiral_lambdas": [
+          0.0114,
+          0.0264,
+          0.0647,
+          0.1445
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_spiral_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 484.45,
+      "loss_curve": [
+        3.6539,
+        0.6172,
+        0.3769,
+        0.2788,
+        0.2355,
+        0.1965,
+        0.1559,
+        0.1376,
+        0.1198,
+        0.1151
+      ],
+      "metrics": {
+        "rep_L16": 0.9424,
+        "rep_L48": 0.957,
+        "rep_L128": 0.9482,
+        "rep_L256": 0.9434,
+        "rep_L384": 0.9141,
+        "motif2_L48": 0.9512,
+        "motif2_L128": 0.9355,
+        "motif2_L256": 0.9385,
+        "nonrep_L16": 0.9473,
+        "nonrep_L48": 0.9482,
+        "nonrep_L128": 0.9424,
+        "nonrep_L256": 0.9609,
+        "layer0_total_phase_ticks_rep256": 51.32,
+        "layer0_total_phase_ticks_nonrep256": 231.18
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.329,
+          0.269,
+          0.584,
+          0.86
+        ],
+        "L0_kappas": [
+          1.421,
+          0.974,
+          1.276,
+          2.543
+        ],
+        "L0_spiral_lambdas": [
+          0.036,
+          0.0914,
+          0.1914,
+          0.4098
+        ],
+        "L1_gammas": [
+          0.36,
+          0.501,
+          0.546,
+          0.737
+        ],
+        "L1_kappas": [
+          0.581,
+          0.59,
+          0.517,
+          0.504
+        ],
+        "L1_spiral_lambdas": [
+          0.0113,
+          0.0259,
+          0.0624,
+          0.1442
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_spiral_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 485.0,
+      "loss_curve": [
+        3.6237,
+        0.6493,
+        0.3103,
+        0.2526,
+        0.2204,
+        0.1957,
+        0.165,
+        0.1443,
+        0.1245,
+        0.113
+      ],
+      "metrics": {
+        "rep_L16": 0.9434,
+        "rep_L48": 0.9443,
+        "rep_L128": 0.9424,
+        "rep_L256": 0.9268,
+        "rep_L384": 0.918,
+        "motif2_L48": 0.9531,
+        "motif2_L128": 0.9355,
+        "motif2_L256": 0.9395,
+        "nonrep_L16": 0.9482,
+        "nonrep_L48": 0.957,
+        "nonrep_L128": 0.9404,
+        "nonrep_L256": 0.9561,
+        "layer0_total_phase_ticks_rep256": 48.39,
+        "layer0_total_phase_ticks_nonrep256": 219.45
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.138,
+          0.425,
+          0.524,
+          0.853
+        ],
+        "L0_kappas": [
+          0.876,
+          1.08,
+          1.184,
+          2.534
+        ],
+        "L0_spiral_lambdas": [
+          0.0411,
+          0.075,
+          0.1778,
+          0.4585
+        ],
+        "L1_gammas": [
+          0.351,
+          0.476,
+          0.585,
+          0.748
+        ],
+        "L1_kappas": [
+          0.537,
+          0.587,
+          0.571,
+          0.482
+        ],
+        "L1_spiral_lambdas": [
+          0.0108,
+          0.0252,
+          0.0635,
+          0.1509
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_gram_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 497.88,
+      "loss_curve": [
+        3.7443,
+        1.0312,
+        0.3403,
+        0.2288,
+        0.1919,
+        0.1681,
+        0.1377,
+        0.1216,
+        0.109,
+        0.1029
+      ],
+      "metrics": {
+        "rep_L16": 0.9551,
+        "rep_L48": 0.9443,
+        "rep_L128": 0.9287,
+        "rep_L256": 0.7656,
+        "rep_L384": 0.5908,
+        "motif2_L48": 0.9453,
+        "motif2_L128": 0.9053,
+        "motif2_L256": 0.6885,
+        "nonrep_L16": 0.959,
+        "nonrep_L48": 0.959,
+        "nonrep_L128": 0.9092,
+        "nonrep_L256": 0.7695,
+        "layer0_total_phase_ticks_rep256": 76.66,
+        "layer0_total_phase_ticks_nonrep256": 206.57
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.638,
+          0.382,
+          0.793,
+          0.822
+        ],
+        "L0_taus": [
+          0.602,
+          1.54,
+          1.244,
+          2.195
+        ],
+        "L0_kappas": [
+          1.572,
+          0.783,
+          1.348,
+          1.124
+        ],
+        "L1_gammas": [
+          0.286,
+          0.509,
+          0.654,
+          0.803
+        ],
+        "L1_taus": [
+          1.219,
+          1.982,
+          2.587,
+          3.384
+        ],
+        "L1_kappas": [
+          0.611,
+          0.57,
+          0.524,
+          0.473
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_gram_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 503.11,
+      "loss_curve": [
+        3.7412,
+        0.7734,
+        0.3177,
+        0.2365,
+        0.2088,
+        0.1719,
+        0.1415,
+        0.1246,
+        0.1104,
+        0.1031
+      ],
+      "metrics": {
+        "rep_L16": 0.9482,
+        "rep_L48": 0.9473,
+        "rep_L128": 0.9512,
+        "rep_L256": 0.916,
+        "rep_L384": 0.8516,
+        "motif2_L48": 0.9502,
+        "motif2_L128": 0.9385,
+        "motif2_L256": 0.9014,
+        "nonrep_L16": 0.9492,
+        "nonrep_L48": 0.959,
+        "nonrep_L128": 0.9365,
+        "nonrep_L256": 0.9443,
+        "layer0_total_phase_ticks_rep256": 77.88,
+        "layer0_total_phase_ticks_nonrep256": 211.89
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.645,
+          0.408,
+          0.789,
+          0.767
+        ],
+        "L0_taus": [
+          0.612,
+          1.471,
+          1.179,
+          2.419
+        ],
+        "L0_kappas": [
+          1.628,
+          0.964,
+          1.434,
+          1.012
+        ],
+        "L1_gammas": [
+          0.285,
+          0.541,
+          0.634,
+          0.784
+        ],
+        "L1_taus": [
+          1.292,
+          1.945,
+          2.688,
+          3.323
+        ],
+        "L1_kappas": [
+          0.529,
+          0.547,
+          0.455,
+          0.508
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_gram_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 500.0,
+      "loss_curve": [
+        3.7637,
+        0.9464,
+        0.3702,
+        0.2553,
+        0.2172,
+        0.188,
+        0.1564,
+        0.1369,
+        0.1195,
+        0.1089
+      ],
+      "metrics": {
+        "rep_L16": 0.9375,
+        "rep_L48": 0.9473,
+        "rep_L128": 0.9277,
+        "rep_L256": 0.8779,
+        "rep_L384": 0.7793,
+        "motif2_L48": 0.9531,
+        "motif2_L128": 0.8926,
+        "motif2_L256": 0.6865,
+        "nonrep_L16": 0.9512,
+        "nonrep_L48": 0.9551,
+        "nonrep_L128": 0.9053,
+        "nonrep_L256": 0.6084,
+        "layer0_total_phase_ticks_rep256": 55.79,
+        "layer0_total_phase_ticks_nonrep256": 213.53
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.145,
+          0.632,
+          0.711,
+          0.86
+        ],
+        "L0_taus": [
+          1.168,
+          1.106,
+          1.524,
+          1.134
+        ],
+        "L0_kappas": [
+          1.038,
+          1.132,
+          1.083,
+          1.636
+        ],
+        "L1_gammas": [
+          0.294,
+          0.511,
+          0.614,
+          0.774
+        ],
+        "L1_taus": [
+          1.216,
+          1.916,
+          2.572,
+          3.313
+        ],
+        "L1_kappas": [
+          0.588,
+          0.601,
+          0.581,
+          0.544
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_full_qkv",
+      "seed": 0,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 631.05,
+      "loss_curve": [
+        3.6876,
+        0.7586,
+        0.3032,
+        0.2393,
+        0.2023,
+        0.1761,
+        0.1497,
+        0.1279,
+        0.1153,
+        0.1093
+      ],
+      "metrics": {
+        "rep_L16": 0.9502,
+        "rep_L48": 0.9453,
+        "rep_L128": 0.9443,
+        "rep_L256": 0.9277,
+        "rep_L384": 0.8848,
+        "motif2_L48": 0.9551,
+        "motif2_L128": 0.9326,
+        "motif2_L256": 0.9404,
+        "nonrep_L16": 0.9473,
+        "nonrep_L48": 0.9521,
+        "nonrep_L128": 0.9434,
+        "nonrep_L256": 0.9658,
+        "layer0_total_phase_ticks_rep256": 68.74,
+        "layer0_total_phase_ticks_nonrep256": 217.89
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.372,
+          0.362,
+          0.736,
+          0.862
+        ],
+        "L0_taus": [
+          0.872,
+          1.536,
+          1.416,
+          1.094
+        ],
+        "L0_kappas": [
+          1.054,
+          0.963,
+          1.337,
+          2.049
+        ],
+        "L0_spiral_lambdas": [
+          0.0469,
+          0.0978,
+          0.1789,
+          0.4003
+        ],
+        "L1_gammas": [
+          0.292,
+          0.524,
+          0.652,
+          0.82
+        ],
+        "L1_taus": [
+          1.266,
+          1.983,
+          2.593,
+          3.427
+        ],
+        "L1_kappas": [
+          0.581,
+          0.573,
+          0.53,
+          0.445
+        ],
+        "L1_spiral_lambdas": [
+          0.0113,
+          0.027,
+          0.056,
+          0.1065
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_full_qkv",
+      "seed": 1,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 634.19,
+      "loss_curve": [
+        3.6792,
+        0.6341,
+        0.2951,
+        0.2271,
+        0.2022,
+        0.1763,
+        0.145,
+        0.126,
+        0.112,
+        0.1055
+      ],
+      "metrics": {
+        "rep_L16": 0.9404,
+        "rep_L48": 0.9541,
+        "rep_L128": 0.9473,
+        "rep_L256": 0.9453,
+        "rep_L384": 0.9277,
+        "motif2_L48": 0.9473,
+        "motif2_L128": 0.9346,
+        "motif2_L256": 0.9463,
+        "nonrep_L16": 0.9512,
+        "nonrep_L48": 0.9561,
+        "nonrep_L128": 0.9482,
+        "nonrep_L256": 0.9629,
+        "layer0_total_phase_ticks_rep256": 80.21,
+        "layer0_total_phase_ticks_nonrep256": 223.09
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.272,
+          0.354,
+          0.802,
+          0.856
+        ],
+        "L0_taus": [
+          0.907,
+          1.517,
+          0.869,
+          1.45
+        ],
+        "L0_kappas": [
+          1.064,
+          0.966,
+          1.924,
+          1.651
+        ],
+        "L0_spiral_lambdas": [
+          0.0441,
+          0.0891,
+          0.2012,
+          0.3268
+        ],
+        "L1_gammas": [
+          0.332,
+          0.512,
+          0.631,
+          0.788
+        ],
+        "L1_taus": [
+          1.23,
+          1.852,
+          2.583,
+          3.213
+        ],
+        "L1_kappas": [
+          0.602,
+          0.609,
+          0.516,
+          0.522
+        ],
+        "L1_spiral_lambdas": [
+          0.0107,
+          0.0276,
+          0.0587,
+          0.1258
+        ]
+      }
+    },
+    {
+      "task": "mqar",
+      "arm": "v2_full_qkv",
+      "seed": 2,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 634.98,
+      "loss_curve": [
+        3.694,
+        0.6607,
+        0.304,
+        0.2341,
+        0.2054,
+        0.1814,
+        0.1492,
+        0.1355,
+        0.1175,
+        0.1059
+      ],
+      "metrics": {
+        "rep_L16": 0.9453,
+        "rep_L48": 0.9492,
+        "rep_L128": 0.9404,
+        "rep_L256": 0.9238,
+        "rep_L384": 0.9277,
+        "motif2_L48": 0.9619,
+        "motif2_L128": 0.9326,
+        "motif2_L256": 0.9355,
+        "nonrep_L16": 0.9482,
+        "nonrep_L48": 0.9482,
+        "nonrep_L128": 0.9443,
+        "nonrep_L256": 0.9619,
+        "layer0_total_phase_ticks_rep256": 56.91,
+        "layer0_total_phase_ticks_nonrep256": 215.99
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.161,
+          0.512,
+          0.646,
+          0.857
+        ],
+        "L0_taus": [
+          1.189,
+          1.231,
+          1.561,
+          1.103
+        ],
+        "L0_kappas": [
+          0.896,
+          1.209,
+          1.159,
+          2.14
+        ],
+        "L0_spiral_lambdas": [
+          0.0438,
+          0.0938,
+          0.1807,
+          0.4028
+        ],
+        "L1_gammas": [
+          0.278,
+          0.494,
+          0.61,
+          0.807
+        ],
+        "L1_taus": [
+          1.237,
+          1.97,
+          2.65,
+          3.559
+        ],
+        "L1_kappas": [
+          0.548,
+          0.541,
+          0.551,
+          0.399
+        ],
+        "L1_spiral_lambdas": [
+          0.0109,
+          0.0229,
+          0.0587,
+          0.106
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_spiral_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 687.69,
+      "loss_curve": [
+        3.6502,
+        0.5983,
+        0.5782,
+        0.4441,
+        0.6847,
+        0.6463,
+        0.5954,
+        0.5358,
+        0.4899,
+        0.4705
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9219,
+        "id_rep_stale_err": 0.0352,
+        "id_rep_untouched_acc": 0.8379,
+        "id_nonrep_overwritten_acc": 0.9053,
+        "id_nonrep_stale_err": 0.0537,
+        "id_nonrep_untouched_acc": 0.8242,
+        "ood_rep_L256_overwritten_acc": 0.7852,
+        "ood_rep_L256_stale_err": 0.168,
+        "ood_rep_L256_untouched_acc": 0.8564,
+        "ood_updates24_nonrep_overwritten_acc": 0.832,
+        "ood_updates24_nonrep_stale_err": 0.1094,
+        "ood_updates24_nonrep_untouched_acc": 0.665,
+        "ood_updates24_rep_overwritten_acc": 0.8232,
+        "ood_updates24_rep_stale_err": 0.1201,
+        "ood_updates24_rep_untouched_acc": 0.6709
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.122,
+          0.346,
+          0.766,
+          0.84
+        ],
+        "L0_kappas": [
+          1.047,
+          1.09,
+          2.508,
+          1.665
+        ],
+        "L0_spiral_lambdas": [
+          0.039,
+          0.0599,
+          0.2171,
+          0.3345
+        ],
+        "L1_gammas": [
+          0.423,
+          0.521,
+          0.619,
+          0.709
+        ],
+        "L1_kappas": [
+          0.597,
+          0.567,
+          0.588,
+          0.497
+        ],
+        "L1_spiral_lambdas": [
+          0.0202,
+          0.0378,
+          0.1664,
+          0.2217
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_spiral_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 685.04,
+      "loss_curve": [
+        3.6348,
+        0.7657,
+        0.5423,
+        0.4422,
+        0.6629,
+        0.6244,
+        0.541,
+        0.5052,
+        0.4777,
+        0.4446
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9395,
+        "id_rep_stale_err": 0.0244,
+        "id_rep_untouched_acc": 0.8447,
+        "id_nonrep_overwritten_acc": 0.9316,
+        "id_nonrep_stale_err": 0.0352,
+        "id_nonrep_untouched_acc": 0.8057,
+        "ood_rep_L256_overwritten_acc": 0.8164,
+        "ood_rep_L256_stale_err": 0.1299,
+        "ood_rep_L256_untouched_acc": 0.833,
+        "ood_updates24_nonrep_overwritten_acc": 0.8926,
+        "ood_updates24_nonrep_stale_err": 0.0615,
+        "ood_updates24_nonrep_untouched_acc": 0.6719,
+        "ood_updates24_rep_overwritten_acc": 0.874,
+        "ood_updates24_rep_stale_err": 0.0674,
+        "ood_updates24_rep_untouched_acc": 0.6748
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.153,
+          0.286,
+          0.56,
+          0.85
+        ],
+        "L0_kappas": [
+          0.969,
+          1.103,
+          1.079,
+          2.485
+        ],
+        "L0_spiral_lambdas": [
+          0.0362,
+          0.0611,
+          0.1684,
+          0.4621
+        ],
+        "L1_gammas": [
+          0.34,
+          0.509,
+          0.611,
+          0.741
+        ],
+        "L1_kappas": [
+          0.573,
+          0.559,
+          0.573,
+          0.489
+        ],
+        "L1_spiral_lambdas": [
+          0.0143,
+          0.0666,
+          0.0784,
+          0.255
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_spiral_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 687.55,
+      "loss_curve": [
+        3.6973,
+        0.7169,
+        0.5315,
+        0.4538,
+        0.6634,
+        0.6493,
+        0.5654,
+        0.5162,
+        0.4789,
+        0.4542
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9307,
+        "id_rep_stale_err": 0.0361,
+        "id_rep_untouched_acc": 0.8447,
+        "id_nonrep_overwritten_acc": 0.9062,
+        "id_nonrep_stale_err": 0.0537,
+        "id_nonrep_untouched_acc": 0.8105,
+        "ood_rep_L256_overwritten_acc": 0.8467,
+        "ood_rep_L256_stale_err": 0.0908,
+        "ood_rep_L256_untouched_acc": 0.835,
+        "ood_updates24_nonrep_overwritten_acc": 0.8711,
+        "ood_updates24_nonrep_stale_err": 0.0801,
+        "ood_updates24_nonrep_untouched_acc": 0.6953,
+        "ood_updates24_rep_overwritten_acc": 0.875,
+        "ood_updates24_rep_stale_err": 0.0732,
+        "ood_updates24_rep_untouched_acc": 0.6865
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.135,
+          0.376,
+          0.437,
+          0.848
+        ],
+        "L0_kappas": [
+          0.991,
+          0.961,
+          1.057,
+          2.41
+        ],
+        "L0_spiral_lambdas": [
+          0.0371,
+          0.066,
+          0.1642,
+          0.4356
+        ],
+        "L1_gammas": [
+          0.431,
+          0.49,
+          0.604,
+          0.735
+        ],
+        "L1_kappas": [
+          0.574,
+          0.553,
+          0.559,
+          0.475
+        ],
+        "L1_spiral_lambdas": [
+          0.0175,
+          0.034,
+          0.1382,
+          0.2699
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_gram_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 531.8,
+      "loss_curve": [
+        3.7626,
+        0.8597,
+        0.555,
+        0.408,
+        0.6632,
+        0.604,
+        0.56,
+        0.5035,
+        0.4667,
+        0.4494
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9346,
+        "id_rep_stale_err": 0.0244,
+        "id_rep_untouched_acc": 0.8438,
+        "id_nonrep_overwritten_acc": 0.8984,
+        "id_nonrep_stale_err": 0.0664,
+        "id_nonrep_untouched_acc": 0.8164,
+        "ood_rep_L256_overwritten_acc": 0.8525,
+        "ood_rep_L256_stale_err": 0.0996,
+        "ood_rep_L256_untouched_acc": 0.8271,
+        "ood_updates24_nonrep_overwritten_acc": 0.8105,
+        "ood_updates24_nonrep_stale_err": 0.1221,
+        "ood_updates24_nonrep_untouched_acc": 0.7412,
+        "ood_updates24_rep_overwritten_acc": 0.8496,
+        "ood_updates24_rep_stale_err": 0.0967,
+        "ood_updates24_rep_untouched_acc": 0.6777
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.632,
+          0.639,
+          0.609,
+          0.816
+        ],
+        "L0_taus": [
+          0.652,
+          1.15,
+          1.852,
+          2.415
+        ],
+        "L0_kappas": [
+          1.651,
+          1.054,
+          1.061,
+          0.865
+        ],
+        "L1_gammas": [
+          0.305,
+          0.499,
+          0.621,
+          0.815
+        ],
+        "L1_taus": [
+          1.13,
+          2.004,
+          2.742,
+          3.498
+        ],
+        "L1_kappas": [
+          0.511,
+          0.469,
+          0.468,
+          0.38
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_gram_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 530.43,
+      "loss_curve": [
+        3.7482,
+        0.9432,
+        0.5842,
+        0.4155,
+        0.6627,
+        0.6131,
+        0.5399,
+        0.5067,
+        0.4839,
+        0.4527
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9238,
+        "id_rep_stale_err": 0.0352,
+        "id_rep_untouched_acc": 0.8418,
+        "id_nonrep_overwritten_acc": 0.8994,
+        "id_nonrep_stale_err": 0.0605,
+        "id_nonrep_untouched_acc": 0.8086,
+        "ood_rep_L256_overwritten_acc": 0.832,
+        "ood_rep_L256_stale_err": 0.1143,
+        "ood_rep_L256_untouched_acc": 0.8389,
+        "ood_updates24_nonrep_overwritten_acc": 0.748,
+        "ood_updates24_nonrep_stale_err": 0.1689,
+        "ood_updates24_nonrep_untouched_acc": 0.752,
+        "ood_updates24_rep_overwritten_acc": 0.8271,
+        "ood_updates24_rep_stale_err": 0.0986,
+        "ood_updates24_rep_untouched_acc": 0.708
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.577,
+          0.569,
+          0.602,
+          0.805
+        ],
+        "L0_taus": [
+          0.661,
+          1.15,
+          1.84,
+          2.509
+        ],
+        "L0_kappas": [
+          1.541,
+          1.055,
+          1.1,
+          0.862
+        ],
+        "L1_gammas": [
+          0.263,
+          0.492,
+          0.659,
+          0.799
+        ],
+        "L1_taus": [
+          1.22,
+          1.92,
+          2.784,
+          3.425
+        ],
+        "L1_kappas": [
+          0.45,
+          0.453,
+          0.429,
+          0.428
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_gram_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 530.29,
+      "loss_curve": [
+        3.7694,
+        0.9529,
+        0.6107,
+        0.4138,
+        0.6656,
+        0.6174,
+        0.5308,
+        0.4818,
+        0.4451,
+        0.4285
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9131,
+        "id_rep_stale_err": 0.0508,
+        "id_rep_untouched_acc": 0.8457,
+        "id_nonrep_overwritten_acc": 0.9248,
+        "id_nonrep_stale_err": 0.0391,
+        "id_nonrep_untouched_acc": 0.8154,
+        "ood_rep_L256_overwritten_acc": 0.4971,
+        "ood_rep_L256_stale_err": 0.2949,
+        "ood_rep_L256_untouched_acc": 0.7559,
+        "ood_updates24_nonrep_overwritten_acc": 0.8486,
+        "ood_updates24_nonrep_stale_err": 0.1006,
+        "ood_updates24_nonrep_untouched_acc": 0.7412,
+        "ood_updates24_rep_overwritten_acc": 0.6045,
+        "ood_updates24_rep_stale_err": 0.335,
+        "ood_updates24_rep_untouched_acc": 0.6826
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.24,
+          0.729,
+          0.76,
+          0.808
+        ],
+        "L0_taus": [
+          0.931,
+          0.781,
+          1.631,
+          2.43
+        ],
+        "L0_kappas": [
+          1.023,
+          1.727,
+          0.922,
+          0.913
+        ],
+        "L1_gammas": [
+          0.264,
+          0.556,
+          0.601,
+          0.8
+        ],
+        "L1_taus": [
+          1.147,
+          1.941,
+          2.441,
+          3.261
+        ],
+        "L1_kappas": [
+          0.509,
+          0.531,
+          0.652,
+          0.522
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_full_qkv",
+      "seed": 0,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 545.84,
+      "loss_curve": [
+        3.6962,
+        0.6903,
+        0.4974,
+        0.404,
+        0.658,
+        0.6153,
+        0.5688,
+        0.5086,
+        0.4761,
+        0.4575
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9199,
+        "id_rep_stale_err": 0.0381,
+        "id_rep_untouched_acc": 0.8408,
+        "id_nonrep_overwritten_acc": 0.8916,
+        "id_nonrep_stale_err": 0.0654,
+        "id_nonrep_untouched_acc": 0.8145,
+        "ood_rep_L256_overwritten_acc": 0.8711,
+        "ood_rep_L256_stale_err": 0.084,
+        "ood_rep_L256_untouched_acc": 0.834,
+        "ood_updates24_nonrep_overwritten_acc": 0.8535,
+        "ood_updates24_nonrep_stale_err": 0.0918,
+        "ood_updates24_nonrep_untouched_acc": 0.6953,
+        "ood_updates24_rep_overwritten_acc": 0.8477,
+        "ood_updates24_rep_stale_err": 0.0996,
+        "ood_updates24_rep_untouched_acc": 0.6787
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.419,
+          0.489,
+          0.6,
+          0.864
+        ],
+        "L0_taus": [
+          0.855,
+          1.272,
+          1.772,
+          1.15
+        ],
+        "L0_kappas": [
+          0.984,
+          1.167,
+          1.138,
+          2.068
+        ],
+        "L0_spiral_lambdas": [
+          0.0264,
+          0.0747,
+          0.1626,
+          0.3741
+        ],
+        "L1_gammas": [
+          0.271,
+          0.527,
+          0.649,
+          0.798
+        ],
+        "L1_taus": [
+          1.236,
+          2.058,
+          2.82,
+          3.419
+        ],
+        "L1_kappas": [
+          0.444,
+          0.391,
+          0.412,
+          0.409
+        ],
+        "L1_spiral_lambdas": [
+          0.0241,
+          0.0887,
+          0.0593,
+          0.1468
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_full_qkv",
+      "seed": 1,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 544.69,
+      "loss_curve": [
+        3.668,
+        0.7455,
+        0.4947,
+        0.4062,
+        0.6589,
+        0.6255,
+        0.5398,
+        0.5018,
+        0.4743,
+        0.4484
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9219,
+        "id_rep_stale_err": 0.04,
+        "id_rep_untouched_acc": 0.8408,
+        "id_nonrep_overwritten_acc": 0.8965,
+        "id_nonrep_stale_err": 0.0654,
+        "id_nonrep_untouched_acc": 0.8232,
+        "ood_rep_L256_overwritten_acc": 0.8799,
+        "ood_rep_L256_stale_err": 0.0801,
+        "ood_rep_L256_untouched_acc": 0.8369,
+        "ood_updates24_nonrep_overwritten_acc": 0.8174,
+        "ood_updates24_nonrep_stale_err": 0.124,
+        "ood_updates24_nonrep_untouched_acc": 0.7295,
+        "ood_updates24_rep_overwritten_acc": 0.873,
+        "ood_updates24_rep_stale_err": 0.0752,
+        "ood_updates24_rep_untouched_acc": 0.6572
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.391,
+          0.362,
+          0.611,
+          0.864
+        ],
+        "L0_taus": [
+          0.797,
+          1.487,
+          1.822,
+          1.168
+        ],
+        "L0_kappas": [
+          1.045,
+          0.988,
+          1.196,
+          2.053
+        ],
+        "L0_spiral_lambdas": [
+          0.0237,
+          0.0854,
+          0.1716,
+          0.4284
+        ],
+        "L1_gammas": [
+          0.332,
+          0.553,
+          0.687,
+          0.805
+        ],
+        "L1_taus": [
+          1.195,
+          2.031,
+          2.723,
+          3.258
+        ],
+        "L1_kappas": [
+          0.45,
+          0.46,
+          0.462,
+          0.452
+        ],
+        "L1_spiral_lambdas": [
+          0.0588,
+          0.0415,
+          0.0903,
+          0.171
+        ]
+      }
+    },
+    {
+      "task": "kv_overwrite",
+      "arm": "v2_full_qkv",
+      "seed": 2,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 545.27,
+      "loss_curve": [
+        3.7197,
+        0.79,
+        0.5263,
+        0.4203,
+        0.6715,
+        0.6302,
+        0.546,
+        0.5037,
+        0.4692,
+        0.4497
+      ],
+      "metrics": {
+        "id_rep_overwritten_acc": 0.9189,
+        "id_rep_stale_err": 0.0381,
+        "id_rep_untouched_acc": 0.8389,
+        "id_nonrep_overwritten_acc": 0.8975,
+        "id_nonrep_stale_err": 0.0645,
+        "id_nonrep_untouched_acc": 0.8193,
+        "ood_rep_L256_overwritten_acc": 0.8125,
+        "ood_rep_L256_stale_err": 0.1475,
+        "ood_rep_L256_untouched_acc": 0.8428,
+        "ood_updates24_nonrep_overwritten_acc": 0.8281,
+        "ood_updates24_nonrep_stale_err": 0.1104,
+        "ood_updates24_nonrep_untouched_acc": 0.7148,
+        "ood_updates24_rep_overwritten_acc": 0.8271,
+        "ood_updates24_rep_stale_err": 0.1191,
+        "ood_updates24_rep_untouched_acc": 0.6963
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.195,
+          0.614,
+          0.801,
+          0.863
+        ],
+        "L0_taus": [
+          1.012,
+          1.098,
+          1.004,
+          1.167
+        ],
+        "L0_kappas": [
+          1.078,
+          1.029,
+          1.805,
+          2.009
+        ],
+        "L0_spiral_lambdas": [
+          0.0427,
+          0.0711,
+          0.1696,
+          0.3501
+        ],
+        "L1_gammas": [
+          0.315,
+          0.475,
+          0.629,
+          0.77
+        ],
+        "L1_taus": [
+          1.107,
+          1.881,
+          2.526,
+          3.301
+        ],
+        "L1_kappas": [
+          0.449,
+          0.55,
+          0.561,
+          0.396
+        ],
+        "L1_spiral_lambdas": [
+          0.0531,
+          0.0368,
+          0.0741,
+          0.1935
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_spiral_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 305.17,
+      "loss_curve": [
+        3.3629,
+        1.3973,
+        0.7241,
+        0.3361,
+        0.1647,
+        0.0823,
+        0.0418,
+        0.0267,
+        0.0187,
+        0.0098
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 0.998,
+        "id_dwell5_all": 0.9971,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.998,
+        "ood_dwell12_all": 0.999,
+        "ood_dwell12_interior_k468": 0.9951
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.11,
+          0.205,
+          0.465,
+          0.815
+        ],
+        "L0_kappas": [
+          1.54,
+          1.044,
+          0.875,
+          0.912
+        ],
+        "L0_spiral_lambdas": [
+          0.0184,
+          0.0391,
+          0.087,
+          0.1916
+        ],
+        "L1_gammas": [
+          0.195,
+          0.406,
+          0.584,
+          0.815
+        ],
+        "L1_kappas": [
+          0.721,
+          0.721,
+          0.7,
+          0.753
+        ],
+        "L1_spiral_lambdas": [
+          0.0115,
+          0.0271,
+          0.0608,
+          0.1554
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_spiral_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 307.47,
+      "loss_curve": [
+        3.3592,
+        1.7104,
+        1.031,
+        0.4591,
+        0.2526,
+        0.1297,
+        0.0846,
+        0.0432,
+        0.0308,
+        0.0263
+      ],
+      "metrics": {
+        "fixed1_all": 0.9922,
+        "fixed1_interior": 0.9883,
+        "id_dwell5_all": 0.9932,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.9873,
+        "ood_dwell12_all": 0.998,
+        "ood_dwell12_interior_k468": 0.9902
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.106,
+          0.164,
+          0.438,
+          0.795
+        ],
+        "L0_kappas": [
+          1.403,
+          1.184,
+          0.903,
+          0.949
+        ],
+        "L0_spiral_lambdas": [
+          0.0155,
+          0.0409,
+          0.0824,
+          0.1777
+        ],
+        "L1_gammas": [
+          0.187,
+          0.369,
+          0.582,
+          0.811
+        ],
+        "L1_kappas": [
+          0.688,
+          0.71,
+          0.693,
+          0.735
+        ],
+        "L1_spiral_lambdas": [
+          0.0122,
+          0.0298,
+          0.0668,
+          0.1609
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_spiral_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 302.17,
+      "loss_curve": [
+        3.3794,
+        1.6704,
+        1.068,
+        0.5483,
+        0.308,
+        0.1767,
+        0.1077,
+        0.0642,
+        0.0435,
+        0.0416
+      ],
+      "metrics": {
+        "fixed1_all": 0.9961,
+        "fixed1_interior": 0.9844,
+        "id_dwell5_all": 0.9941,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.9893,
+        "ood_dwell12_all": 0.9893,
+        "ood_dwell12_interior_k468": 0.9912
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.12,
+          0.172,
+          0.372,
+          0.805
+        ],
+        "L0_kappas": [
+          1.355,
+          1.205,
+          0.897,
+          0.969
+        ],
+        "L0_spiral_lambdas": [
+          0.0164,
+          0.0376,
+          0.0933,
+          0.1615
+        ],
+        "L1_gammas": [
+          0.209,
+          0.386,
+          0.623,
+          0.818
+        ],
+        "L1_kappas": [
+          0.764,
+          0.675,
+          0.731,
+          0.781
+        ],
+        "L1_spiral_lambdas": [
+          0.0116,
+          0.0267,
+          0.0676,
+          0.1512
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_gram_qkv",
+      "seed": 0,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 299.99,
+      "loss_curve": [
+        3.2311,
+        1.7005,
+        1.2634,
+        0.4555,
+        0.2174,
+        0.0828,
+        0.0479,
+        0.0252,
+        0.0154,
+        0.0099
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 0.9961,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.9961,
+        "ood_dwell12_all": 0.9951,
+        "ood_dwell12_interior_k468": 0.9922
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.433,
+          0.481,
+          0.478,
+          0.786
+        ],
+        "L0_taus": [
+          0.882,
+          1.667,
+          1.91,
+          2.768
+        ],
+        "L0_kappas": [
+          0.982,
+          0.931,
+          1.153,
+          0.846
+        ],
+        "L1_gammas": [
+          0.261,
+          0.412,
+          0.606,
+          0.798
+        ],
+        "L1_taus": [
+          1.103,
+          1.742,
+          2.358,
+          2.944
+        ],
+        "L1_kappas": [
+          0.813,
+          0.776,
+          0.755,
+          0.771
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_gram_qkv",
+      "seed": 1,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 301.67,
+      "loss_curve": [
+        3.333,
+        1.3846,
+        0.5865,
+        0.1966,
+        0.098,
+        0.0565,
+        0.0259,
+        0.0201,
+        0.0081,
+        0.0068
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 1.0,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.998,
+        "ood_dwell12_all": 0.999,
+        "ood_dwell12_interior_k468": 0.9971
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.434,
+          0.346,
+          0.542,
+          0.796
+        ],
+        "L0_taus": [
+          0.878,
+          1.526,
+          2.153,
+          2.727
+        ],
+        "L0_kappas": [
+          0.957,
+          1.06,
+          1.018,
+          0.929
+        ],
+        "L1_gammas": [
+          0.255,
+          0.454,
+          0.632,
+          0.797
+        ],
+        "L1_taus": [
+          1.135,
+          1.665,
+          2.256,
+          2.869
+        ],
+        "L1_kappas": [
+          0.763,
+          0.827,
+          0.823,
+          0.83
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_gram_qkv",
+      "seed": 2,
+      "params": 82904,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 298.14,
+      "loss_curve": [
+        3.3351,
+        1.5418,
+        0.8552,
+        0.2387,
+        0.1156,
+        0.0433,
+        0.026,
+        0.0116,
+        0.0105,
+        0.0078
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 0.9961,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.999,
+        "ood_dwell12_all": 0.9951,
+        "ood_dwell12_interior_k468": 0.9961
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.261,
+          0.358,
+          0.547,
+          0.779
+        ],
+        "L0_taus": [
+          1.159,
+          1.557,
+          2.188,
+          2.779
+        ],
+        "L0_kappas": [
+          0.894,
+          1.029,
+          0.994,
+          0.898
+        ],
+        "L1_gammas": [
+          0.265,
+          0.439,
+          0.62,
+          0.808
+        ],
+        "L1_taus": [
+          1.109,
+          1.677,
+          2.295,
+          2.801
+        ],
+        "L1_kappas": [
+          0.793,
+          0.807,
+          0.803,
+          0.83
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_full_qkv",
+      "seed": 0,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 232.47,
+      "loss_curve": [
+        3.0892,
+        1.717,
+        1.2348,
+        0.3239,
+        0.1625,
+        0.0538,
+        0.0334,
+        0.012,
+        0.0124,
+        0.0079
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 0.998,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.998,
+        "ood_dwell12_all": 0.999,
+        "ood_dwell12_interior_k468": 0.9951
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.362,
+          0.362,
+          0.539,
+          0.794
+        ],
+        "L0_taus": [
+          1.005,
+          1.566,
+          2.145,
+          2.653
+        ],
+        "L0_kappas": [
+          0.977,
+          1.082,
+          1.052,
+          0.922
+        ],
+        "L0_spiral_lambdas": [
+          0.014,
+          0.0405,
+          0.0885,
+          0.1951
+        ],
+        "L1_gammas": [
+          0.268,
+          0.452,
+          0.627,
+          0.795
+        ],
+        "L1_taus": [
+          1.069,
+          1.676,
+          2.289,
+          2.886
+        ],
+        "L1_kappas": [
+          0.808,
+          0.783,
+          0.8,
+          0.786
+        ],
+        "L1_spiral_lambdas": [
+          0.014,
+          0.0294,
+          0.0692,
+          0.1533
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_full_qkv",
+      "seed": 1,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 231.89,
+      "loss_curve": [
+        3.205,
+        1.5394,
+        0.7732,
+        0.2674,
+        0.0968,
+        0.049,
+        0.0332,
+        0.0199,
+        0.0076,
+        0.005
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 0.9971,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.9971,
+        "ood_dwell12_all": 0.998,
+        "ood_dwell12_interior_k468": 0.9951
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.358,
+          0.343,
+          0.6,
+          0.802
+        ],
+        "L0_taus": [
+          1.002,
+          1.519,
+          2.152,
+          2.625
+        ],
+        "L0_kappas": [
+          0.936,
+          1.065,
+          0.957,
+          0.986
+        ],
+        "L0_spiral_lambdas": [
+          0.0133,
+          0.0398,
+          0.0848,
+          0.1846
+        ],
+        "L1_gammas": [
+          0.236,
+          0.451,
+          0.619,
+          0.796
+        ],
+        "L1_taus": [
+          1.158,
+          1.658,
+          2.263,
+          2.868
+        ],
+        "L1_kappas": [
+          0.767,
+          0.838,
+          0.803,
+          0.833
+        ],
+        "L1_spiral_lambdas": [
+          0.0113,
+          0.0283,
+          0.065,
+          0.1601
+        ]
+      }
+    },
+    {
+      "task": "semantic_offset",
+      "arm": "v2_full_qkv",
+      "seed": 2,
+      "params": 82912,
+      "steps": 2000,
+      "batch_size": 64,
+      "elapsed_sec": 228.15,
+      "loss_curve": [
+        3.2185,
+        1.6381,
+        0.9059,
+        0.2592,
+        0.1369,
+        0.0519,
+        0.0295,
+        0.0209,
+        0.0107,
+        0.011
+      ],
+      "metrics": {
+        "fixed1_all": 1.0,
+        "fixed1_interior": 1.0,
+        "id_dwell5_all": 0.998,
+        "id_dwell5_near_k12": 1.0,
+        "id_dwell5_interior_k468": 0.9951,
+        "ood_dwell12_all": 0.9971,
+        "ood_dwell12_interior_k468": 0.9902
+      },
+      "gate_stats": {
+        "L0_gammas": [
+          0.375,
+          0.357,
+          0.569,
+          0.8
+        ],
+        "L0_taus": [
+          1.006,
+          1.552,
+          2.258,
+          2.658
+        ],
+        "L0_kappas": [
+          0.935,
+          1.039,
+          0.971,
+          0.949
+        ],
+        "L0_spiral_lambdas": [
+          0.0135,
+          0.0392,
+          0.0889,
+          0.1885
+        ],
+        "L1_gammas": [
+          0.275,
+          0.438,
+          0.628,
+          0.806
+        ],
+        "L1_taus": [
+          1.1,
+          1.729,
+          2.274,
+          2.782
+        ],
+        "L1_kappas": [
+          0.796,
+          0.777,
+          0.817,
+          0.857
+        ],
+        "L1_spiral_lambdas": [
+          0.0113,
+          0.0267,
+          0.068,
+          0.158
+        ]
+      }
+    }
+  ]
+}
