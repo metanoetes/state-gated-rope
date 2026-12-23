@@ -129,6 +129,112 @@ def evaluate_lm_loss(
 
 
 @torch.no_grad()
+def evaluate_per_position_lm_loss(
+    model: CausalBPETransformer,
+    val_tokens: np.ndarray,
+    seq_len: int,
+    batch_size: int,
+    n_seqs: int,
+    device: str,
+    use_bf16: bool,
+    eot_token_id: int = 50256,
+) -> Dict[str, Any]:
+    """Evaluate pure unprobed language-modeling cross-entropy L(t) by token position t in [1, seq_len].
+
+    Computes both:
+      1. General held-out validation windows (`stream`) across `n_seqs` spans of length `seq_len`.
+      2. Contiguous single-document spans (`single_doc`) of length >= `seq_len + 1` with zero `<|endoftext|>`
+         resets inside the window, isolating pure intra-document long-context extrapolation.
+    """
+    model.eval()
+    amp_ctx = (
+        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        if (use_bf16 and device.startswith("cuda"))
+        else torch.autocast(device_type="cpu", enabled=False)
+    )
+    n_buckets = min(64, max(8, seq_len // 64)) if seq_len >= 512 else max(4, seq_len // 16)
+    bucket_w = seq_len // n_buckets
+
+    def _eval_starts(starts_arr: np.ndarray) -> Tuple[np.ndarray, int]:
+        pos_sum = np.zeros(seq_len, dtype=np.float64)
+        count = 0
+        eff_bs = max(1, batch_size)
+        for i in range(0, len(starts_arr), eff_bs):
+            b_starts = starts_arr[i : i + eff_bs]
+            x_np = np.stack([val_tokens[s : s + seq_len] for s in b_starts]).astype(np.int64)
+            y_np = np.stack([val_tokens[s + 1 : s + 1 + seq_len] for s in b_starts]).astype(np.int64)
+            x = torch.from_numpy(x_np).to(device)
+            y = torch.from_numpy(y_np).to(device)
+            with amp_ctx:
+                logits, _, _ = model(x, targets=y)
+                tok_loss = (
+                    F.cross_entropy(
+                        logits.view(-1, logits.size(-1)),
+                        y.view(-1),
+                        reduction="none",
+                    )
+                    .float()
+                    .view(len(b_starts), seq_len)
+                )
+            pos_sum += tok_loss.cpu().numpy().sum(axis=0)
+            count += len(b_starts)
+        return pos_sum / max(1, count), count
+
+    max_start = max(1, len(val_tokens) - seq_len - 2)
+    stride = max(1, max_start // max(1, n_seqs))
+    stream_starts = (np.arange(min(n_seqs, max_start)) * stride)[:n_seqs]
+    stream_pos_loss, stream_n = _eval_starts(stream_starts)
+
+    stream_buckets = [
+        round(float(stream_pos_loss[b * bucket_w : (b + 1) * bucket_w].mean()), 4)
+        for b in range(n_buckets)
+    ]
+
+    q = seq_len // 4
+    out: Dict[str, Any] = {
+        "seq_len": seq_len,
+        "bucket_width": bucket_w,
+        "n_stream_seqs": stream_n,
+        "stream_buckets_nats": stream_buckets,
+        "stream_quarter_means_nats": [
+            round(float(stream_pos_loss[0:q].mean()), 4),
+            round(float(stream_pos_loss[q : 2 * q].mean()), 4),
+            round(float(stream_pos_loss[2 * q : 3 * q].mean()), 4),
+            round(float(stream_pos_loss[3 * q : seq_len].mean()), 4),
+        ],
+    }
+
+    # Find contiguous single-document spans (no EOT inside [s, s + seq_len))
+    val_arr = np.asarray(val_tokens)
+    eot_idx = np.flatnonzero(val_arr == eot_token_id)
+    doc_starts: List[int] = []
+    prev_end = 0
+    for idx in eot_idx:
+        if (int(idx) - prev_end) >= (seq_len + 1):
+            doc_starts.append(prev_end)
+        prev_end = int(idx) + 1
+    if (len(val_arr) - prev_end) >= (seq_len + 1):
+        doc_starts.append(prev_end)
+
+    if len(doc_starts) >= 4:
+        sel_docs = np.asarray(doc_starts[: min(128, len(doc_starts))], dtype=np.int64)
+        doc_pos_loss, doc_n = _eval_starts(sel_docs)
+        out["n_single_doc_seqs"] = doc_n
+        out["single_doc_buckets_nats"] = [
+            round(float(doc_pos_loss[b * bucket_w : (b + 1) * bucket_w].mean()), 4)
+            for b in range(n_buckets)
+        ]
+        out["single_doc_quarter_means_nats"] = [
+            round(float(doc_pos_loss[0:q].mean()), 4),
+            round(float(doc_pos_loss[q : 2 * q].mean()), 4),
+            round(float(doc_pos_loss[2 * q : 3 * q].mean()), 4),
+            round(float(doc_pos_loss[3 * q : seq_len].mean()), 4),
+        ]
+
+    return out
+
+
+@torch.no_grad()
 def evaluate_bpe_long_context_kv(
     model: CausalBPETransformer,
     val_tokens: np.ndarray,
@@ -210,6 +316,7 @@ def train_and_evaluate_bpe_arm(
     seed: int = 0,
     device: str = "cpu",
     max_arm_seconds: Optional[float] = None,
+    checkpoint_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Train one 12-layer BPE arm on FineWeb-Edu, run diagnostics, and run long-context probe."""
     torch.manual_seed(seed)
@@ -297,6 +404,47 @@ def train_and_evaluate_bpe_arm(
         device=device,
         use_bf16=use_bf16,
     )
+
+    # 1b. Pure unprobed per-position LM cross-entropy L(t) across t = 1..max(eval_seq_lengths) (strictly pre-probe)
+    long_T = max(eval_seq_lengths)
+    long_eval_bs = max(1, min(4, (micro_batch_size * seq_len) // max(1, long_T)))
+    n_pos_seqs = 256 if device.startswith("cuda") else 8
+    per_pos_lm = evaluate_per_position_lm_loss(
+        raw_model,
+        val_tokens=val_tokens,
+        seq_len=long_T,
+        batch_size=long_eval_bs,
+        n_seqs=n_pos_seqs,
+        device=device,
+        use_bf16=use_bf16,
+    )
+    print(
+        f"[{arm}] unprobed L(t) quarters (T=1..{long_T}): {per_pos_lm['stream_quarter_means_nats']}",
+        flush=True,
+    )
+
+    # Optional: Save pure unprobed pretrained bf16 checkpoint strictly before KV format probe
+    saved_ckpt_str: Optional[str] = None
+    if checkpoint_path is not None:
+        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+        ckpt_obj = {
+            "arm": arm,
+            "seed": seed,
+            "params": n_params,
+            "d_ff": raw_model.d_ff,
+            "completed_steps": completed_steps,
+            "tokens_trained": completed_steps * micro_batch_size * grad_accum * seq_len,
+            "cfg": dict(cfg.__dict__),
+            "lm_metrics": lm_metrics,
+            "per_position_lm_unprobed": per_pos_lm,
+            "state_dict": {
+                k: v.detach().to(torch.bfloat16).cpu() if v.is_floating_point() else v.detach().cpu()
+                for k, v in raw_model.state_dict().items()
+            },
+        }
+        torch.save(ckpt_obj, checkpoint_path)
+        saved_ckpt_str = str(checkpoint_path)
+        print(f"[{arm}] saved pure unprobed bf16 checkpoint -> {saved_ckpt_str}", flush=True)
 
     # 2. 12-Layer clock hierarchy & boundary lift diagnostic (Gate B3)
     sample_bs = min(8, micro_batch_size)
@@ -414,6 +562,8 @@ def train_and_evaluate_bpe_arm(
         "estimated_h100_usd": est_cost_usd,
         "loss_curve": loss_log,
         "lm_metrics": lm_metrics,
+        "per_position_lm_unprobed": per_pos_lm,
+        "checkpoint_path": saved_ckpt_str,
         "throughput": {
             f"tok_per_sec_T{seq_len}": tps_train_compiled,
             f"tok_per_sec_T{long_T}": tps_long_compiled,
@@ -448,6 +598,22 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
             f"{t_vals} |"
         )
     lines.append("")
+
+    if any("per_position_lm_unprobed" in r for r in runs):
+        lines.append("## 1b. Unprobed Natural Per-Position LM Loss `L(t)` (Pre-Probe)\n")
+        lines.append("| Arm (Seed) | Stream Q1 (`1..1k`) | Stream Q2 (`1k..2k`) | Stream Q3 (`2k..3k`) | Stream Q4 (`3k..4k`) | Single-Doc Q1..Q4 |")
+        lines.append("|---|---:|---:|---:|---:|---|")
+        for r in runs:
+            pp = r.get("per_position_lm_unprobed")
+            if not pp:
+                continue
+            sq = pp["stream_quarter_means_nats"]
+            dq = pp.get("single_doc_quarter_means_nats")
+            dq_str = " / ".join(f"{v:.4f}" for v in dq) if dq else "n/a"
+            lines.append(
+                f"| `{r['arm']}` (s{r.get('seed', 0)}) | {sq[0]:.4f} | {sq[1]:.4f} | {sq[2]:.4f} | {sq[3]:.4f} | `{dq_str}` |"
+            )
+        lines.append("")
 
     lines.append("## 2. Real-Prose Long-Context KV-Overwrite Accuracy\n")
     kv_keys = [k for k in runs[0]["kv_long_context"].keys() if k.endswith("_acc")]
@@ -654,6 +820,7 @@ if HAS_MODAL:
         probe_steps: int,
         max_arm_seconds: float,
         seed: int = 0,
+        save_checkpoint: bool = False,
     ) -> Dict[str, Any]:
         data_vol.reload()
         train_mm = np.memmap(shard_info["train_path"], dtype=np.uint16, mode="r")
@@ -671,7 +838,12 @@ if HAS_MODAL:
             d_gate_gram=8,
             param_match=True,
         )
-        return train_and_evaluate_bpe_arm(
+        ckpt_path = (
+            Path(f"/cache/checkpoints/{arm}_124m_{steps}steps_s{seed}.pt")
+            if save_checkpoint
+            else None
+        )
+        res = train_and_evaluate_bpe_arm(
             arm=arm,
             cfg=cfg,
             train_tokens=train_mm,
@@ -688,7 +860,11 @@ if HAS_MODAL:
             seed=seed,
             device="cuda",
             max_arm_seconds=max_arm_seconds,
+            checkpoint_path=ckpt_path,
         )
+        if save_checkpoint:
+            data_vol.commit()
+        return res
 
     @app.local_entrypoint()
     def modal_main(
@@ -702,6 +878,7 @@ if HAS_MODAL:
         parallel: bool = True,
         steps_override: int = 0,
         probe_steps_override: int = 0,
+        save_checkpoint: bool = False,
     ) -> None:
         arm_list = [a.strip() for a in arms.split(",") if a.strip()]
         seed_list = [int(s.strip()) for s in seeds.split(",") if s.strip()] if seeds.strip() else [seed]
@@ -762,7 +939,7 @@ if HAS_MODAL:
         )
         if parallel and len(jobs) > 1:
             call_args = [
-                (arm, shard_info, steps, probe_steps, per_arm_cap_sec, sd)
+                (arm, shard_info, steps, probe_steps, per_arm_cap_sec, sd, save_checkpoint)
                 for (arm, sd) in jobs
             ]
             for res in run_h100_arm.starmap(call_args):
@@ -793,6 +970,7 @@ if HAS_MODAL:
                     probe_steps=probe_steps,
                     max_arm_seconds=rem_sec,
                     seed=sd,
+                    save_checkpoint=save_checkpoint,
                 )
                 runs.append(res)
                 spent_usd += res["estimated_h100_usd"]

@@ -3,10 +3,57 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+import tempfile
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import numpy as np
+
+CHROME_BIN = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def export_svg_to_vector_pdf(svg_path: Path, pdf_path: Optional[Path] = None) -> Optional[Path]:
+    """Render an SVG with explicit width/height attributes to an exact-bounds vector PDF via headless Chrome."""
+    if not CHROME_BIN.exists():
+        return None
+    out_pdf = pdf_path if pdf_path is not None else svg_path.with_suffix(".pdf")
+    svg_text = svg_path.read_text()
+    m_w = re.search(r'\bwidth="(\d+(?:\.\d+)?)"', svg_text)
+    m_h = re.search(r'\bheight="(\d+(?:\.\d+)?)"', svg_text)
+    w_px = float(m_w.group(1)) if m_w else 920.0
+    h_px = float(m_h.group(1)) if m_h else 380.0
+    w_in = w_px / 96.0
+    h_in = h_px / 96.0
+
+    html = (
+        "<!doctype html><html><head><meta charset='utf-8'><style>"
+        f"@page {{ size: {w_in:.6f}in {h_in:.6f}in; margin: 0; }}"
+        f"html, body {{ margin: 0; padding: 0; width: {w_px}px; height: {h_px}px; overflow: hidden; background: #ffffff; }}"
+        f"svg {{ display: block; width: {w_px}px; height: {h_px}px; }}"
+        f"</style></head><body>{svg_text}</body></html>"
+    )
+    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as tmp:
+        tmp.write(html)
+        tmp_html = Path(tmp.name)
+    try:
+        subprocess.run(
+            [
+                str(CHROME_BIN),
+                "--headless",
+                "--disable-gpu",
+                "--no-pdf-header-footer",
+                f"--print-to-pdf={out_pdf}",
+                f"file://{tmp_html}",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    finally:
+        tmp_html.unlink(missing_ok=True)
+    return out_pdf
 
 
 def _esc(text: str) -> str:
@@ -273,16 +320,121 @@ def build_fig3_clock_hierarchy(data: dict, out_path: Path) -> None:
     out_path.write_text("\n".join(svg))
 
 
+def build_fig4_per_position_loss(pos_data: dict, out_path: Path) -> None:
+    """Two-panel figure of unprobed per-position LM loss L(t) across t = 1..4096 (trained strictly at T = 1024)."""
+    by_arm = {r["arm"]: r["per_position_lm_unprobed"] for r in pos_data["runs"] if "per_position_lm_unprobed" in r}
+    std_pp = by_arm["standard_rope"]
+    sp_pp = by_arm["v2_spiral_62_2"]
+
+    bw = int(std_pp["bucket_width"])
+    n_b = len(std_pp["stream_buckets_nats"])
+    xs = [(i + 0.5) * bw for i in range(n_b)]
+
+    has_doc = "single_doc_buckets_nats" in std_pp and "single_doc_buckets_nats" in sp_pp
+    W, H = (920, 380) if has_doc else (760, 380)
+    svg: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+        'style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">'
+    ]
+
+    panels = [
+        (
+            "A. Unprobed Validation Stream L(t) (1..4096)" if has_doc else "Unprobed Natural Per-Position LM Loss L(t) Across t = 1..4096",
+            std_pp["stream_buckets_nats"],
+            sp_pp["stream_buckets_nats"],
+            65,
+            395 if has_doc else 655,
+        )
+    ]
+    if has_doc:
+        panels.append(
+            (
+                f"B. Contiguous Single-Document Prose L(t) (n={std_pp['n_single_doc_seqs']} Docs >= 4k)",
+                std_pp["single_doc_buckets_nats"],
+                sp_pp["single_doc_buckets_nats"],
+                510,
+                380,
+            )
+        )
+
+    for p_idx, (title, std_y, sp_y, ax_x, ax_w) in enumerate(panels):
+        ax_y, ax_h = 56, 250
+        y_min, y_max = 3.20, 6.20
+
+        def px(x_tok: float) -> float:
+            return ax_x + (x_tok / 4096.0) * ax_w
+
+        def py(v: float) -> float:
+            vc = min(y_max, max(y_min, v))
+            return ax_y + (1.0 - (vc - y_min) / (y_max - y_min)) * ax_h
+
+        svg.append(f'<text x="{ax_x}" y="29" font-size="13.2" font-weight="700" fill="#111827">{_esc(title)}</text>')
+        svg.append(f'<rect x="{ax_x}" y="{ax_y}" width="{ax_w}" height="{ax_h}" fill="#fafafa" stroke="#d1d5db"/>')
+
+        # Shade OOD region t > 1024
+        x_1k = px(1024.0)
+        svg.append(f'<rect x="{x_1k:.1f}" y="{ax_y+1}" width="{ax_x+ax_w-x_1k-1:.1f}" height="{ax_h-2}" fill="#f1f5f9" opacity="0.55"/>')
+        svg.append(f'<line x1="{x_1k:.1f}" y1="{ax_y}" x2="{x_1k:.1f}" y2="{ax_y+ax_h}" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="5,3"/>')
+        svg.append(f'<text x="{x_1k+5:.1f}" y="{ax_y+15}" font-size="10" font-weight="600" fill="#b91c1c">T_train = 1024 (OOD →)</text>')
+
+        n_ticks = 5
+        for ti in range(n_ticks + 1):
+            yv = y_min + (y_max - y_min) * (ti / n_ticks)
+            yy = py(yv)
+            svg.append(f'<line x1="{ax_x}" y1="{yy:.1f}" x2="{ax_x+ax_w}" y2="{yy:.1f}" stroke="#e5e7eb"/>')
+            svg.append(f'<text x="{ax_x-7}" y="{yy+4:.1f}" font-size="10.5" fill="#4b5563" text-anchor="end">{yv:.2f}</text>')
+
+        for xt in [0, 1024, 2048, 3072, 4096]:
+            xx = px(float(xt))
+            svg.append(f'<text x="{xx:.1f}" y="{ax_y+ax_h+18}" font-size="10.5" fill="#4b5563" text-anchor="middle">{xt}</text>')
+
+        pts_std = " ".join(f"{px(x):.1f},{py(v):.1f}" for x, v in zip(xs, std_y))
+        pts_sp = " ".join(f"{px(x):.1f},{py(v):.1f}" for x, v in zip(xs, sp_y))
+        svg.append(f'<polyline fill="none" stroke="#64748b" stroke-width="2.1" points="{pts_std}"/>')
+        svg.append(f'<polyline fill="none" stroke="#0f766e" stroke-width="2.6" points="{pts_sp}"/>')
+
+        svg.append(f'<text x="{ax_x + ax_w/2:.1f}" y="{ax_y+ax_h+40}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Token Position t (Pure Unprobed Pretrained Checkpoint)</text>')
+        if p_idx == 0:
+            svg.append(f'<text x="19" y="{ax_y + ax_h/2:.1f}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle" transform="rotate(-90 19 {ax_y + ax_h/2:.1f})">Cross-Entropy L(t) (nats ↓)</text>')
+
+    # Bottom shared legend
+    svg.append('<line x1="210" y1="362" x2="238" y2="362" stroke="#0f766e" stroke-width="2.8"/>')
+    svg.append('<text x="245" y="366" font-size="11.5" font-weight="700" fill="#0f766e">v2_spiral_62_2 (Helical State-Gated RoPE, d_head = 64)</text>')
+    svg.append('<line x1="590" y1="362" x2="618" y2="362" stroke="#64748b" stroke-width="2.2"/>')
+    svg.append('<text x="625" y="366" font-size="11.5" font-weight="600" fill="#334155">standard_rope (124M FineWeb-Edu)</text>')
+
+    svg.append("</svg>")
+    out_path.write_text("\n".join(svg))
+
+
 def main() -> None:
     root = Path(__file__).resolve().parent
     data = json.loads((root / "results" / "fineweb_124m_all_9runs_4p5B.json").read_text())
     fig_dir = root / "paper" / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 
-    build_fig1_loss_and_ppl(data, fig_dir / "fig1_fineweb_124m_loss.svg")
-    build_fig2_long_context_kv(data, fig_dir / "fig2_long_context_kv_4096.svg")
-    build_fig3_clock_hierarchy(data, fig_dir / "fig3_clock_hierarchy_12layer.svg")
-    print("Generated 3 vector SVG figures in", fig_dir)
+    svgs = [
+        fig_dir / "fig1_fineweb_124m_loss.svg",
+        fig_dir / "fig2_long_context_kv_4096.svg",
+        fig_dir / "fig3_clock_hierarchy_12layer.svg",
+    ]
+    build_fig1_loss_and_ppl(data, svgs[0])
+    build_fig2_long_context_kv(data, svgs[1])
+    build_fig3_clock_hierarchy(data, svgs[2])
+
+    pos_json = root / "results" / "fineweb_124m_unprobed_pos4096_ckpt.json"
+    if pos_json.exists():
+        pos_data = json.loads(pos_json.read_text())
+        fig4_svg = fig_dir / "fig4_per_position_loss_4096.svg"
+        build_fig4_per_position_loss(pos_data, fig4_svg)
+        svgs.append(fig4_svg)
+
+    pdfs = []
+    for s_path in svgs:
+        pdf_p = export_svg_to_vector_pdf(s_path)
+        if pdf_p is not None:
+            pdfs.append(pdf_p.name)
+    print(f"Generated {len(svgs)} SVGs and {len(pdfs)} vector PDFs in {fig_dir}: {pdfs}")
 
 
 if __name__ == "__main__":

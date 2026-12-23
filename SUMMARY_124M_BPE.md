@@ -45,3 +45,16 @@ Replacing `64 -> 80` HBM zero-padding (`v2_spiral_qkv`) with:
 3. **`bf16` TensorCore intra-chunk GEMM + `fp32` inter-chunk scan (`_chunked_ema_prev_scan_bf16_tc`):**
 
 boosted compiled H100 throughput from `373.0k -> 440.7k–442.6k tok/s` (`0.887×`) at `T = 1024` and from `98.5k -> 359.1k–359.9k tok/s` (**`0.896×–0.901×`, `3.65×` speedup**) at `T = 4096`. Because `v2_spiral_62_2` achieves **`~1.29×` token efficiency** (`250M`-token loss `3.5710` @ `650s` beats `standard_rope`'s `300M`-token loss `3.5988` @ `659s` across `3/3` seeds), **it reaches target `FineWeb-Edu` perplexity faster in raw H100 GPU seconds and dollars**.
+
+---
+
+## 4. Unprobed Zero-Shot Per-Position Language Modeling Extrapolation (`t = 1..4096`, [`results/fineweb_124m_unprobed_pos4096_ckpt.md`](results/fineweb_124m_unprobed_pos4096_ckpt.md))
+
+Evaluating pure `7,630`-step (`500M`-token) checkpoints saved strictly *before* the `400`-step KV-format probe (persistent Modal Volume `/cache/checkpoints/{arm}_124m_7630steps_s0.pt`, `$3.09` H100 run; `11` total `500M`-token runs = `5.5B` tokens trained, `$18.77` total spend out of `$30.00`):
+
+| Regime ($T_{\text{train}} = 1024$, zero probe, zero NTK/YaRN) | `1..1024` (`1×` ID) | `1025..2048` (`2×` OOD) | `2049..3072` (`3×` OOD) | `3073..4096` (`4×` OOD) |
+|---|---:|---:|---:|---:|
+| **`standard_rope`** — Validation Stream (`256 × 4096` tok) | `3.4932` (`PPL 32.9`) | `4.4962` (`PPL 89.7`) | `5.6843` (`PPL 294.2`) | `5.9661` (`PPL 390.0`) |
+| **`v2_spiral_62_2`** — Validation Stream (`256 × 4096` tok) | **`3.4656` (`PPL 32.0`)** | **`3.4361` (`PPL 31.1`)** | **`3.4230` (`PPL 30.7`)** | **`3.4334` (`PPL 31.0`)** |
+| **`standard_rope`** — Contiguous Single-Doc (`128` docs `>= 4k`, zero `EOT`) | `3.4924` (`PPL 32.9`) | `4.3994` (`PPL 81.4`) | `5.3622` (`PPL 213.2`) | `5.6354` (`PPL 280.2`) |
+| **`v2_spiral_62_2`** — Contiguous Single-Doc (`128` docs `>= 4k`, zero `EOT`) | **`3.4601` (`PPL 31.8`)** | **`3.4783` (`PPL 32.4`)** | **`3.4899` (`PPL 32.8`)** | **`3.4656` (`PPL 32.0`)** |

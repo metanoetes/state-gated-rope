@@ -1,0 +1,83 @@
+\begin{thebibliography}{10}
+
+\bibitem{dao2023flashattention2}
+Tri Dao.
+\newblock Flashattention-2: Faster attention with better parallelism and work
+  partitioning.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2024.
+
+\bibitem{garciacastellanos2026rove}
+Alejandro Garc{\'i}a-Castellanos, Maurice Weiler, and Erik~J. Bekkers.
+\newblock Rotary value embeddings.
+\newblock {\em arXiv preprint arXiv:2606.11275}, 2026.
+
+\bibitem{golovneva2024cope}
+Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
+\newblock Contextual position encoding: Learning to count what's important.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2024.
+
+\bibitem{kwon2023vllm}
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
+  Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica.
+\newblock Efficient memory management for large language model serving with
+  pagedattention.
+\newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
+  2023.
+
+\bibitem{lin2025fox}
+Zhixuan Lin, Evgenii Nikishin, Xu~Owen He, and Aaron Courville.
+\newblock Forgetting transformer: Softmax attention with a forget gate.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2025.
+
+\bibitem{movahedi2026selective}
+Sajad Movahedi, Timur Carstensen, Arshia Afzal, Frank Hutter, Antonio Orvieto,
+  and Volkan Cevher.
+\newblock Selective rotary position embedding.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2026.
+
+\bibitem{peng2023yarn}
+Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole.
+\newblock Yarn: Efficient context window extension of large language models.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2024.
+
+\bibitem{press2022alibi}
+Ofir Press, Noah~A. Smith, and Mike Lewis.
+\newblock Train short, test long: Attention with linear biases enables input
+  length extrapolation.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2022.
+
+\bibitem{shah2024flashattention3}
+Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri
+  Dao.
+\newblock Flashattention-3: Fast and accurate attention with asynchrony and
+  low-precision.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2024.
+
+\bibitem{su2024roformer}
+Jianlin Su, Murtadha Ahmed, Yu~Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
+\newblock Roformer: Enhanced transformer with rotary position embedding.
+\newblock {\em Neurocomputing}, 568:127063, 2024.
+
+\bibitem{sun2023xpos}
+Yutao Sun, Li~Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim,
+  Vishrav Chaudhary, Xia Song, and Furu Wei.
+\newblock A length-extrapolatable transformer.
+\newblock In {\em Association for Computational Linguistics (ACL)}, 2023.
+
+\bibitem{yang2025path}
+Songlin Yang, Yikang Shen, Kaiyue Wen, Shawn Tan, Mayank Mishra, Liliang Ren,
+  Rameswar Panda, and Yoon Kim.
+\newblock Path attention: Position encoding via accumulating householder
+  transformations.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2025.
+\newblock arXiv:2505.16381.
+
+\end{thebibliography}

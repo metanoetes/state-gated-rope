@@ -20,11 +20,13 @@
 
 ---
 
-## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`9` Runs × `500M` Tokens = `4.5B` Tokens Total)
+## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`11` Runs × `500M` Tokens = `5.5B` Tokens Total)
 
-Full pre-registration, manuscript, and results: [`PAPER.md`](PAPER.md) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
+Full pre-registration, manuscript, compiled PDF, and results: [`PAPER.md`](PAPER.md) · [`paper/state_gated_rope.pdf`](paper/state_gated_rope.pdf) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
 
 ![124M FineWeb-Edu Pretraining Loss & Held-Out Perplexity](paper/figures/fig1_fineweb_124m_loss.svg)
+
+![Unprobed Zero-Shot Per-Position Cross-Entropy L(t) Across t = 1..4096](paper/figures/fig4_per_position_loss_4096.svg)
 
 ![Zero-Shot Real-Prose Long-Context KV-Overwrite & Untouched Retention](paper/figures/fig2_long_context_kv_4096.svg)
 
@@ -36,6 +38,8 @@ All arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model 
 |---|---:|---:|---:|---:|---:|
 | **Held-Out `FineWeb-Edu` Val Loss (nats)** | `3.4861 ± 0.0034` | `3.4847` | `3.5000` | **`3.4494`** | **`3.4530 ± 0.0016` (`Δ = -0.0332`)** |
 | **Held-Out `FineWeb-Edu` Val Perplexity** | `32.66 ± 0.11` | `32.61` | `33.12` | **`31.48`** | **`31.59 ± 0.05` (`-3.27%`)** |
+| **Unprobed `L(t)` `1..1k` → `3k..4k` (`4×` OOD Stream, nats ↓)** | `3.4932 → 5.9661` (`PPL 390.0`) | — | — | — | **`3.4656 → 3.4334` (`PPL 31.0`, `12.6×`↓)** |
+| **Unprobed `L(t)` `1..1k` → `3k..4k` (`4×` Contiguous Single-Doc ↓)** | `3.4924 → 5.6354` (`PPL 280.2`) | — | — | — | **`3.4601 → 3.4656` (`PPL 32.0`, `8.8×`↓)** |
 | **KV-Overwrite `T=1024` (`1×` ID)** Prose Over / Untouch | **`0.992` / `0.966`** | `0.984 / 0.961` | `0.938 / 0.996` | `0.992 / 0.984` | `0.970 /` **`0.995`** |
 | **KV-Overwrite `T=2048` (`2×` OOD)** Prose Over / Untouch | `0.247 / 0.466` | `0.781 / 0.660` | `0.633 / 0.734` | **`0.949 / 0.984`** | **`0.915 / 0.982`** |
 | **KV-Overwrite `T=2048` (`2×` OOD)** Boilerplate Over / Untouch | `0.263 / 0.392` | `0.852 / 0.566` | `0.648 / 0.727` | **`0.961 / 0.988`** | **`0.927 / 0.993`** |

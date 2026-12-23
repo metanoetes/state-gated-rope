@@ -120,3 +120,27 @@ def test_bpe_kv_overwrite_and_deep_clock_diagnostics() -> None:
     assert report["has_learned_gate"] is True
     assert report["n_layers"] == 4
     assert "boundary_ratio" in report["layers"][0]
+
+
+def test_package_reexports_and_per_position_loss() -> None:
+    import state_gated_rope as sgr
+    from modal_fineweb_124m import evaluate_per_position_lm_loss
+
+    assert sgr.ScaleAttentionArm is ScaleAttentionArm
+    assert sgr.CausalBPETransformer is CausalBPETransformer
+    assert sgr.ScaleLMConfig is ScaleLMConfig
+    assert sgr.FastEMANoveltyGate is FastEMANoveltyGate
+    assert sgr.FastGramSubspaceGate is FastGramSubspaceGate
+
+    cfg_mini = ScaleLMConfig(vocab_size=256, d_model=64, n_heads=4, n_layers=2, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    model = sgr.CausalBPETransformer(cfg_mini, arm="v2_spiral_62_2")
+    rng = np.random.default_rng(11)
+    val_toks = rng.integers(0, 250, size=2048, dtype=np.uint16)
+    for pos in (350, 700, 1050, 1400):
+        val_toks[pos] = 255
+    pp = evaluate_per_position_lm_loss(
+        model, val_tokens=val_toks, seq_len=128, batch_size=2, n_seqs=6, device="cpu", use_bf16=False, eot_token_id=255
+    )
+    assert pp["seq_len"] == 128
+    assert len(pp["stream_quarter_means_nats"]) == 4
+    assert pp.get("n_single_doc_seqs", 0) >= 4

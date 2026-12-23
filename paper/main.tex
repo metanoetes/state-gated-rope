@@ -2,6 +2,8 @@
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb,amsfonts,bm}
 \usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
 \usepackage{hyperref}
 \usepackage{microtype}
 
@@ -17,7 +19,7 @@
 \begin{abstract}
 Rotary Position Embeddings (RoPE) advance positional phase by a fixed token-index increment ($\Phi_{m,j} = m\theta_j$) and leave Value vectors unrotated. While effective within short training windows, fixed index counting assigns identical geometric distance to redundant spans and dense state transitions, degrades rapidly beyond $T_{\mathrm{train}}$, and restricts softmax aggregation to positive convex combinations that cannot actively cancel superseded states. We introduce \textbf{Helical State-Gated RoPE}, which replaces fixed token counting with a causal exponential-moving-average (EMA) cosine-novelty clock ($g_{t,h} = \tanh(\kappa_h(1 - \cos(u_{t,h}, S_{t-1,h})))$), extends relative phase rotation to Values ($o_m = R(+\Phi_m)\sum_{n \le m}\alpha_{m,n} R(-\Phi_n)v_n$), and embeds two non-rotary helical damping coordinates ($[-\lambda_h C_m s, s]$ on Queries and $[s, \lambda_h C_n s]$ on Keys) directly inside unmodified $d_{\mathrm{head}} = 64$ FlashAttention-3. Pretraining compiles into a two-level TensorCore parallel chunk scan in $O(T)$ memory, while decoding maintains an $O(1)$ ($33$-float/head) recurrent prefix state with immutable KV-cache entries.
 
-Across 81 parameter-matched synthetic Transformers ($9 \text{ arms} \times 3 \text{ tasks} \times 3 \text{ seeds}$) and $4.5\text{B}$ \texttt{FineWeb-Edu} tokens across nine 12-layer / $123.59\text{M}$-parameter GPT-2 BPE runs on NVIDIA H100s (strictly parameter-matched via $d_{\mathrm{ff}} = 2880$ vs.\ $3072$), we show: (1)~Value rotation gives zero out-of-distribution (OOD) gain on fixed RoPE, yet interacts super-additively with the EMA novelty clock, achieving $99.2\% \pm 0.2\%$ OOD bandpass semantic-offset recall across variable $1..12$ dwell spans vs.\ $1.9\%$ for RoPE and $7.2\%$ for scalar forget gates (FoX) driven by the same clock; (2)~at $124\text{M}$ \texttt{FineWeb-Edu} scale ($500\text{M}$ tokens/run), Helical State-Gated RoPE improves held-out validation loss across $3/3$ seeds ($3.4530 \pm 0.0016$ vs.\ $3.4861 \pm 0.0034$ nats; PPL $31.59$ vs.\ $32.66$, ${\sim}1.29\times$ token efficiency), outperforming stateless unary gating ($3.4847$) and FoX scalar decay ($3.5000$); (3)~trained strictly at $T = 1024$ and evaluated zero-shot at $T = 4096$ ($4\times$) in real prose, it reaches $85.3\% \pm 2.3\%$ on overwritten keys and $89.7\% \pm 6.1\%$ on untouched early keys ($95.3\%$ with 64-rotary Q/K), vs.\ $13.7\% / 19.1\%$ for RoPE and $55.9\% / 22.7\%$ for FoX; and (4)~across all $36/36$ layers, unsupervised clocks form a ${\sim}4\times$ multi-rate linguistic hierarchy firing $1.52\times\text{--}1.73\times$ harder on clause/punctuation boundaries at $0.89\times\text{--}0.90\times$ native Hopper cuDNN FlashAttention-3 throughput---winning outright in raw H100 GPU seconds.
+Across 81 parameter-matched synthetic Transformers ($9 \text{ arms} \times 3 \text{ tasks} \times 3 \text{ seeds}$) and $5.5\text{B}$ \texttt{FineWeb-Edu} tokens across eleven 12-layer / $123.59\text{M}$-parameter GPT-2 BPE runs on NVIDIA H100s (strictly parameter-matched via $d_{\mathrm{ff}} = 2880$ vs.\ $3072$), we show: (1)~Value rotation gives zero out-of-distribution (OOD) gain on fixed RoPE, yet interacts super-additively with the EMA novelty clock, achieving $99.2\% \pm 0.2\%$ OOD bandpass semantic-offset recall across variable $1..12$ dwell spans vs.\ $1.9\%$ for RoPE and $7.2\%$ for scalar forget gates (FoX) driven by the same clock; (2)~at $124\text{M}$ \texttt{FineWeb-Edu} scale ($500\text{M}$ tokens/run), Helical State-Gated RoPE improves held-out validation loss across $3/3$ seeds ($3.4530 \pm 0.0016$ vs.\ $3.4861 \pm 0.0034$ nats; PPL $31.59$ vs.\ $32.66$, ${\sim}1.29\times$ token efficiency), outperforming stateless unary gating ($3.4847$) and FoX scalar decay ($3.5000$); (3)~trained strictly at $T = 1024$ and evaluated zero-shot at $T = 4096$ ($4\times$), pure unprobed natural language-modeling loss \emph{continues decreasing} past $T_{\mathrm{train}}$ ($3.4656 \to 3.4334$ nats / PPL $31.0$ vs.\ $3.4932 \to 5.9661$ / PPL $390.0$ for RoPE; flat $3.4601 \to 3.4656$ on contiguous $4\text{k}+$ single documents), while KV-overwrite tracking reaches $85.3\% \pm 2.3\%$ overwritten and $89.7\% \pm 6.1\%$ untouched ($95.3\%$ with 64-rotary Q/K) vs.\ $13.7\% / 19.1\%$ for RoPE and $55.9\% / 22.7\%$ for FoX; and (4)~across all $36/36$ layers, unsupervised clocks form a ${\sim}4\times$ multi-rate linguistic hierarchy firing $1.52\times\text{--}1.73\times$ harder on clause/punctuation boundaries at $0.89\times\text{--}0.90\times$ native Hopper cuDNN FlashAttention-3 throughput---winning outright in raw H100 GPU seconds.
 \end{abstract}
 
 \section{Introduction}
@@ -27,13 +29,13 @@ We resolve all three constraints inside unmodified \texttt{is\_causal=True} Flas
 
 \section{Method}
 \subsection{Causal EMA Cosine-Novelty Semantic Clock}
-Given pre-norm input $x_t \in \mathbb{R}^{d_{\mathrm{model}}}$, each head $h \in \{1,\dots,H\}$ projects unit vectors $u_{t,h} = W_u^{(h)} x_t / \|W_u^{(h)} x_t\|_2 \in \mathbb{R}^{d_g}$ ($d_g = 32$) and tracks a causal EMA with learnable $\gamma_h \in (0, 0.92)$:
+Given pre-norm input $x_t \in \mathbb{R}^{d_{\mathrm{model}}}$, each head $h$ projects $L_2$-normalized probe vectors $u_{t,h} = W_u^{(h)} x_t / \|W_u^{(h)} x_t\|_2 \in \mathbb{R}^{d_g}$ ($d_g = 32$) and tracks a causal EMA ($\gamma_h \in (0, 0.92)$):
 \begin{equation}
-S_{0,h} = \mathbf{0}, \qquad S_{t,h} = \gamma_h S_{t-1,h} + (1 - \gamma_h) u_{t,h}, \qquad g_{t,h} = \tanh\!\left(\kappa_h \operatorname{clip}\!\left(1 - \frac{\langle u_{t,h}, S_{t-1,h}\rangle}{\|S_{t-1,h}\|_2 + \epsilon}, 0, 2\right)\right).
+S_{0,h} = \mathbf{0}, \quad S_{t,h} = \gamma_h S_{t-1,h} + (1 - \gamma_h) u_{t,h}, \quad g_{t,h} = \tanh\!\left(\kappa_h \operatorname{clip}\!\left(1 - \frac{\langle u_{t,h}, S_{t-1,h}\rangle}{\|S_{t-1,h}\|_2 + \epsilon}, 0, 2\right)\right).
 \end{equation}
 Accumulated semantic time $C_{m,h} = \sum_{t=1}^m g_{t,h}$ defines per-plane angles $\Phi_{m,h,j} = C_{m,h}\theta_j$ ($\theta_j = B^{-2j/d_{\mathrm{head}}}$). Unlike memoryless gates $\sigma(w_h^\top x_t + b_h)$, cosine novelty against $S_{t-1,h}$ approaches zero across repeated spans and spikes on genuine context shifts.
 
-\subsection{Orthogonal Value Transport and Native $d_{\mathrm{head}}=64$ Helical FlashAttention}
+\subsection{Orthogonal Value Transport and Native \texorpdfstring{$d_{\mathrm{head}}=64$}{d\_head=64} Helical FlashAttention}
 Conjugating attention by $SO(2)^{d_{\mathrm{head}}/2}$ Value rotations yields exact relative-phase transport around black-box SDPA:
 \begin{equation}
 o_{m,h} = R(+\Phi_{m,h}) \sum_{n \le m} \alpha_{m,n,h}\, R(-\Phi_{n,h}) v_{n,h} = \sum_{n \le m} \alpha_{m,n,h}\, R(\Phi_{m,h} - \Phi_{n,h}) v_{n,h},
@@ -46,10 +48,10 @@ enabling $180^\circ$ destructive cancellation ($R_2(\pi) = -I_2$) of stale bindi
 while $\tilde{v}_{n,h} = R_{0:31}(-\Phi_{n,h}) v_{n,h} \in \mathbb{R}^{64}$ retains all $64$ value channels. Since $s^2/\sqrt{64} = 1$, unmodified Hopper cuDNN FlashAttention-3 evaluates $\langle \tilde{q}_{m,h}, \tilde{k}_{n,h}\rangle / \sqrt{64} = \langle R(\Phi_m)q, R(\Phi_n)k\rangle/\sqrt{62} - \lambda_h(C_{m,h}-C_{n,h})$, realizing the damped complex helix $e^{(-\lambda_h + i\theta_j)\Delta C}$.
 
 \subsection{Two-Level TensorCore EMA Scan and Fused In-Register Rotary Kernels}
-We evaluate $S_{t-1,h}$ in $O(T)$ memory via a two-level chunked scan ($C=128$) combining \texttt{bf16} TensorCore intra-chunk GEMMs with an exact \texttt{fp32} $(T/C)\times(T/C)$ inter-chunk scan, paired with two single-pass \texttt{@triton.jit} custom operators (\texttt{sgr::fused\_qkv\_62\_2} and \texttt{sgr::fused\_out\_rotary\_btd}) that compute $\cos/\sin$ in SFU registers directly from L2-resident scalar $C_{b,h,t}$, avoiding $(B,H,T,32)$ HBM trigonometric allocations.
+We evaluate $S_{t-1,h}$ in $O(T)$ memory via a two-level chunked scan ($C=128$) combining \texttt{bf16} TensorCore intra-chunk GEMMs with an exact \texttt{fp32} $(T/C)\times(T/C)$ inter-chunk scan, paired with two single-pass Triton custom ops (\texttt{sgr::fused\_qkv\_62\_2}, \texttt{sgr::fused\_out\_rotary\_btd}) that compute $\cos/\sin$ in SFU registers directly from L2-resident scalar $C_{b,h,t}$, avoiding $(B,H,T,32)$ HBM trigonometric allocations.
 
 \section{Experiments}
-\subsection{81-Model $2\times 2$ Factorial Synthetic Dissection}
+\subsection{81-Model \texorpdfstring{$2\times 2$}{2x2} Factorial Synthetic Dissection}
 Across 81 parameter-matched 2-layer Transformers (${\sim}82.9\text{k}$ params, 9 arms $\times$ 3 tasks $\times$ 3 seeds; Table~\ref{tab:synthetic}), fixed-clock Value rotation (\texttt{standard\_rope\_qkv}) gives zero OOD gain, whereas combining the EMA clock, Value rotation, and 2-channel spiral (\texttt{v2\_spiral\_qkv}) clears every pre-registered gate across $3/3$ seeds, including $99.2\% \pm 0.2\%$ OOD bandpass semantic-offset recall ($k\in\{4,6,8\}$ transitions across $1..12$ variable dwell) vs.\ $1.9\%$ for RoPE and $7.2\%$ for \texttt{scalar\_forget} (FoX).
 
 \begin{table}[h]
@@ -57,6 +59,7 @@ Across 81 parameter-matched 2-layer Transformers (${\sim}82.9\text{k}$ params, 9
 \small
 \caption{81-model synthetic benchmark summary ($\text{mean} \pm \text{std}$ across 3 seeds, ${\sim}82.9\text{k}$ matched parameters).}
 \label{tab:synthetic}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
 Condition & \texttt{standard\_rope} & \texttt{unary\_gated\_qk} & \texttt{scalar\_forget} & \texttt{state\_gated\_qkv} & \textbf{\texttt{v2\_spiral\_qkv}} \\
@@ -69,17 +72,26 @@ Overwrite OOD \texttt{rep\_L256} Over/Unt. & $0.177 / 0.018$ & $0.494 / 0.439$ &
 Overwrite OOD \texttt{U=24} Acc (Stale $\downarrow$) & $0.758$ ($0.127$) & $0.842$ ($0.098$) & $0.858$ ($0.085$) & $0.571$ ($0.345$) & $\mathbf{0.865}$ ($\mathbf{0.084}$) \\
 Semantic-Offset OOD \texttt{dwell12} & $0.019 \pm 0.003$ & $0.019 \pm 0.004$ & $0.072 \pm 0.008$ & $\mathbf{0.994 \pm 0.003}$ & $\mathbf{0.992 \pm 0.002}$ \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\subsection{12-Layer / 124M \texttt{FineWeb-Edu} Pretraining \& $4\times$ Zero-Shot Extrapolation ($4.5\text{B}$ Tokens)}
-We trained nine 12-layer GPT-2 BPE models ($V=50{,}304$, $d=768$, $H=12$, $d_{\mathrm{head}}=64$, $T_{\mathrm{train}}=1024$, $500\text{M}$ tokens/run on H100s), matching parameters strictly to $123.59\text{M}$ ($<0.00035\%$ spread; $d_{\mathrm{ff}}=2880$ vs.\ $3072$). Table~\ref{tab:fineweb} reports all metrics:
+\subsection{12-Layer / 124M \texttt{FineWeb-Edu} Pretraining \& \texorpdfstring{$4\times$}{4x} Zero-Shot Extrapolation (\texorpdfstring{$5.5\text{B}$}{5.5B} Tokens)}
+We trained eleven 12-layer GPT-2 BPE models ($V=50{,}304$, $d=768$, $H=12$, $d_{\mathrm{head}}=64$, $T_{\mathrm{train}}=1024$, $500\text{M}$ tokens/run on H100s), matching parameters strictly to $123.59\text{M}$ ($<0.00035\%$ spread; $d_{\mathrm{ff}}=2880$ vs.\ $3072$). Table~\ref{tab:fineweb} and Figures~\ref{fig:loss}--\ref{fig:pos4k} summarize all metrics:
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_fineweb_124m_loss.pdf}
+\caption{12-layer / $123.59\text{M}$-parameter \texttt{FineWeb-Edu} pretraining ($500\text{M}$ tokens/run, $T_{\mathrm{train}}=1024$). \textbf{(A)}~3-seed mean training cross-entropy trajectory ($100\text{M}\text{--}500\text{M}$ tokens). \textbf{(B)}~Held-out $5\text{M}$-token validation perplexity ($\text{mean}\pm\text{std}$).}
+\label{fig:loss}
+\end{figure}
 
 \begin{table}[h]
 \centering
 \small
 \caption{12-layer / $123.59\text{M}$-parameter \texttt{FineWeb-Edu} results ($500\text{M}$ tokens/run, $T_{\mathrm{train}}=1024$).}
 \label{tab:fineweb}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
 Metric & \texttt{standard\_rope} ($3$s) & \texttt{unary\_qk} & \texttt{flash\_fox} & \texttt{spiral\_qkv} & \textbf{\texttt{spiral\_62\_2} ($3$s)} \\
@@ -94,10 +106,37 @@ $T=2048 / 4096$ Prose Stale Err ($\downarrow$) & $0.632 / 0.453$ & $0.148 / 0.36
 Healthy Layers (Peak Boundary Lift) & --- & $12/12$ ($1.38\times$) & $12/12$ ($1.47\times$) & $12/12$ ($1.49\times$) & $\mathbf{36/36}$ ($\mathbf{1.53\text{--}1.73\times}$) \\
 Compiled H100 tok/s ($T=1\text{k} / 4\text{k}$) & $497\text{k} / 401\text{k}$ & $454\text{k}$ / --- & $416\text{k}$ / --- & $373\text{k} / 287\text{k}$ & $\mathbf{441\text{k} / 359\text{k}}$ \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\textbf{Key Findings:} (1)~\texttt{v2\_spiral\_62\_2} improves validation loss across $3/3$ seeds (paired $\Delta = -0.0332 \pm 0.0048$ nats, ${\sim}1.29\times$ token efficiency), beating \texttt{standard\_rope} in raw H100 GPU seconds ($3.5710$ at $650\text{s}$ vs.\ $3.5988$ at $659\text{s}$); (2)~at $T=4096$ ($4\times$ context), it resolves $20$ sequential overwrites ($85.3\%$) while preserving untouched early facts ($89.7\%$ prose, $94.4\%$ boilerplate), whereas FoX exponential decay wipes out untouched early facts ($22.7\%$); and (3)~all $36/36$ layers spontaneously form a ${\sim}4\times$ multi-rate linguistic clock hierarchy ($\mathrm{L0}: 0.583 \to \mathrm{L7\text{--}L10}: 0.143$) firing $1.53\times\text{--}1.73\times$ harder on clause/punctuation starts.
+\textbf{Key Findings:} (1)~\texttt{v2\_spiral\_62\_2} improves validation loss across $3/3$ seeds (paired $\Delta = -0.0332 \pm 0.0048$ nats, ${\sim}1.29\times$ token efficiency; Figure~\ref{fig:loss}), beating \texttt{standard\_rope} in raw H100 GPU seconds ($3.5710$ at $650\text{s}$ vs.\ $3.5988$ at $659\text{s}$); (2)~at $T=4096$ ($4\times$ context; Figure~\ref{fig:kv}), it resolves $20$ sequential overwrites ($85.3\%$) while preserving untouched early facts ($89.7\%$ prose, $94.4\%$ boilerplate), whereas FoX exponential decay wipes out untouched early facts ($22.7\%$); and (3)~all $36/36$ layers spontaneously form a ${\sim}4\times$ multi-rate linguistic clock hierarchy ($\mathrm{L0}: 0.583 \to \mathrm{L7\text{--}L10}: 0.143$) firing $1.53\times\text{--}1.73\times$ harder on clause/punctuation starts (Figure~\ref{fig:clocks}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_long_context_kv_4096.pdf}
+\caption{Zero-shot real-prose multi-key KV-overwrite and untouched retention from $T=1024$ ($1\times$ ID) to $T=2048$ ($2\times$ OOD) and $T=4096$ ($4\times$ OOD) across 3 seeds.}
+\label{fig:kv}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_clock_hierarchy_12layer.pdf}
+\caption{Emergent 12-layer linguistic clock hierarchy across 3 seeds ($36/36$ non-degenerate layers). \textbf{(A)}~Mean tick rate $\operatorname{mean}(g)$ across depth. \textbf{(B)}~Unsupervised firing lift on tokens following clause/line boundaries (\texttt{.\ , ; : \textbackslash n}).}
+\label{fig:clocks}
+\end{figure}
+
+\textbf{Unprobed Per-Position Extrapolation ($t = 1\dots 4096$):} Evaluating saved pure $7{,}630$-step checkpoints strictly \emph{before} the $400$-step KV format probe and without YaRN/NTK scaling (Figure~\ref{fig:pos4k}), \texttt{standard\_rope} explodes immediately past $T_{\mathrm{train}}=1024$ across $256$ held-out $4\text{k}$ validation streams ($3.4932 \to 4.4962 \to 5.6843 \to 5.9661$ nats across quarters $1..1\text{k}$ through $3\text{k}..4\text{k}$, PPL $32.9 \to 390.0$) and $128$ contiguous single-document $4\text{k}+$ articles with zero \texttt{<|endoftext|>} resets ($3.4924 \to 4.3994 \to 5.3622 \to 5.6354$, PPL $280.2$). Because deep clocks compress $4{,}096$ tokens into ${\sim}550\text{--}800$ ticks inside the $1{,}024$ training horizon, \texttt{v2\_spiral\_62\_2}'s validation loss \emph{continues decreasing} beyond $T_{\mathrm{train}}$ ($3.4656 \to 3.4361 \to 3.4230 \to 3.4334$ nats, PPL $31.0$---$12.6\times$ lower perplexity than RoPE at $3\text{k}..4\text{k}$) and stays flat on single-document $4\text{k}+$ prose ($3.4601 \to 3.4783 \to 3.4899 \to 3.4656$, beating RoPE's in-distribution $3.4924$ loss out at $t=3073..4096$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_per_position_loss_4096.pdf}
+\caption{Zero-shot per-position cross-entropy $L(t)$ across $t \in [1, 4096]$ on pure unprobed $500\text{M}$-token checkpoints trained strictly at $T_{\mathrm{train}}=1024$. \textbf{(A)}~$256$ held-out validation windows ($1.05\text{M}$ tokens). \textbf{(B)}~$128$ contiguous single-document articles ($\ge 4{,}097$ tokens, zero \texttt{EOT} boundaries).}
+\label{fig:pos4k}
+\end{figure}
+
+\section{Related Work}
+Fixed index encodings---RoPE~\cite{su2024roformer}, ALiBi~\cite{press2022alibi}, xPos~\cite{sun2023xpos}, and YaRN~\cite{peng2023yarn}---advance phase or decay deterministically with $m - n$, remaining sensitive to redundant dwell and requiring fine-tuning beyond $T_{\mathrm{train}}$. Query-conditioned contextual counting (CoPE~\cite{golovneva2024cope}) incurs $O(T^2)$ pairwise position matrices incompatible with FlashAttention and immutable paged KV caches~\cite{kwon2023vllm}. Selective RoPE~\cite{movahedi2026selective} studies input-dependent rotary angles primarily in linear-attention and state-space settings; our memoryless \texttt{unary\_gated\_qk} baseline isolates stateless per-token rotary gating on softmax FlashAttention and shows zero \texttt{FineWeb-Edu} perplexity gain ($3.4847$ vs.\ $3.4861$) and weak $T=4096$ retention ($40.6\%$). Forgetting Transformer (FoX~\cite{lin2025fox}) replaces RoPE with monotonic data-dependent scalar decay; driving exact scalar decay from the \emph{same} EMA novelty gate (\texttt{flash\_scalar\_forget}) degrades pretraining loss ($3.5000$), fails interior bandpass offset recall ($7.2\%$), and decays untouched early facts ($22.7\%$ at $T=4096$). Conversely, fixed-clock Value rotation (RoVE~\cite{garciacastellanos2026rove}) corresponds to our \texttt{standard\_rope\_qkv} factorial arm, which yields zero OOD gain without a stateful semantic clock. PaTH Attention~\cite{yang2025path} accumulates data-dependent Householder reflections requiring custom blockwise kernels rather than unmodified $d_{\mathrm{head}}=64$ Hopper cuDNN FlashAttention-3.
 
 \section{Discussion and Testable Predictions}
 While our real-BPE experiments are bounded at $124\text{M}$ parameters ($500\text{M}$ tokens/run), gate parameter overhead shrinks from $6.25\%$ of MLP width at $d_{\mathrm{head}}=64$ to ${<}2\%$ at $d_{\mathrm{head}}=128$ ($1.3\text{B}+$ scale). Three falsifiable predictions follow for larger scales: (1)~reduced reasoning-trace dilution across verbose tool outputs in long-horizon Chain-of-Thought trajectories; (2)~in-attention multi-step state tracking without hybrid SSM layers; and (3)~unsupervised adaptive temporal chunking on high-frame-rate byte and audio streams.
