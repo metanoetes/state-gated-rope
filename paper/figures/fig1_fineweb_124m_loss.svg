@@ -78,26 +78,26 @@
 <text x="578" y="161.4" font-size="11" fill="#4b5563" text-anchor="end">32.5</text>
 <line x1="585" y1="102.2" x2="890" y2="102.2" stroke="#e5e7eb" stroke-width="1"/>
 <text x="578" y="106.2" font-size="11" fill="#4b5563" text-anchor="end">33.0</text>
-<rect x="602.5" y="88.9" width="40" height="234.1" rx="3" fill="#cbd5e1"/>
-<text x="622.5" y="81.9" font-size="10.5" font-weight="700" fill="#475569" text-anchor="middle">33.12</text>
-<text x="622.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">FoX Decay</text>
-<rect x="660.0" y="145.2" width="40" height="177.8" rx="3" fill="#94a3b8"/>
-<text x="680.0" y="138.2" font-size="10.5" font-weight="700" fill="#334155" text-anchor="middle">32.61</text>
-<text x="680.0" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Unary Gate</text>
-<rect x="717.5" y="139.7" width="40" height="183.3" rx="3" fill="#64748b"/>
+<rect x="604.2" y="88.9" width="38" height="234.1" rx="3" fill="#cbd5e1"/>
+<text x="623.2" y="81.9" font-size="10.5" font-weight="700" fill="#475569" text-anchor="middle">33.12</text>
+<text x="623.2" y="341" font-size="9.6" fill="#374151" text-anchor="middle">FoX Decay</text>
+<rect x="661.3" y="145.2" width="38" height="177.8" rx="3" fill="#94a3b8"/>
+<text x="680.3" y="138.2" font-size="10.5" font-weight="700" fill="#334155" text-anchor="middle">32.61</text>
+<text x="680.3" y="341" font-size="9.6" fill="#374151" text-anchor="middle">Unary Gate</text>
+<rect x="718.5" y="139.7" width="38" height="183.3" rx="3" fill="#64748b"/>
 <line x1="737.5" y1="127.6" x2="737.5" y2="151.9" stroke="#111827" stroke-width="1.6"/>
 <line x1="732.5" y1="127.6" x2="742.5" y2="127.6" stroke="#111827" stroke-width="1.6"/>
 <line x1="732.5" y1="151.9" x2="742.5" y2="151.9" stroke="#111827" stroke-width="1.6"/>
-<text x="737.5" y="132.7" font-size="10.5" font-weight="700" fill="#1e293b" text-anchor="middle">32.66</text>
-<text x="737.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Std RoPE</text>
-<rect x="775.0" y="257.9" width="40" height="65.1" rx="3" fill="#0d9488"/>
-<line x1="795.0" y1="252.3" x2="795.0" y2="263.4" stroke="#111827" stroke-width="1.6"/>
-<line x1="790.0" y1="252.3" x2="800.0" y2="252.3" stroke="#111827" stroke-width="1.6"/>
-<line x1="790.0" y1="263.4" x2="800.0" y2="263.4" stroke="#111827" stroke-width="1.6"/>
-<text x="795.0" y="250.9" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="middle">31.59</text>
-<text x="795.0" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Spiral 62+2</text>
-<rect x="832.5" y="270.0" width="40" height="53.0" rx="3" fill="#115e59"/>
-<text x="852.5" y="263.0" font-size="10.5" font-weight="700" fill="#115e59" text-anchor="middle">31.48</text>
-<text x="852.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Spiral 64+2</text>
+<text x="737.5" y="120.6" font-size="10.5" font-weight="700" fill="#1e293b" text-anchor="middle">32.66</text>
+<text x="737.5" y="341" font-size="9.6" fill="#374151" text-anchor="middle">Std RoPE</text>
+<rect x="775.7" y="257.9" width="38" height="65.1" rx="3" fill="#0d9488"/>
+<line x1="794.7" y1="252.3" x2="794.7" y2="263.4" stroke="#111827" stroke-width="1.6"/>
+<line x1="789.7" y1="252.3" x2="799.7" y2="252.3" stroke="#111827" stroke-width="1.6"/>
+<line x1="789.7" y1="263.4" x2="799.7" y2="263.4" stroke="#111827" stroke-width="1.6"/>
+<text x="794.7" y="245.3" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="middle">31.59</text>
+<text x="794.7" y="341" font-size="9.6" fill="#374151" text-anchor="middle">Spiral 62+2</text>
+<rect x="832.8" y="270.0" width="38" height="53.0" rx="3" fill="#115e59"/>
+<text x="851.8" y="263.0" font-size="10.5" font-weight="700" fill="#115e59" text-anchor="middle">31.48</text>
+<text x="851.8" y="341" font-size="9.6" fill="#374151" text-anchor="middle">Spiral 64+2</text>
 <text x="737.5" y="363" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle">Paired 3-Seed Δ = -0.0332 ± 0.0048 nats (&gt;10σ)</text>
 </svg>

@@ -99,21 +99,23 @@ def build_fig1_loss_and_ppl(data: dict, out_path: Path) -> None:
         ("Spiral 62+2", 31.59, 0.05, "#0d9488", "#0f766e"),
         ("Spiral 64+2", 31.48, 0.0, "#115e59", "#115e59"),
     ]
-    bw = 40
+    bw = 38
     gap = (bx_w - len(bars) * bw) / (len(bars) + 1)
     for idx, (label, val, err, fill, txt_c) in enumerate(bars):
         cx = bx_x + gap + idx * (bw + gap)
         top_y = py_b(val)
         bh = (bx_y + bx_h) - top_y
         svg.append(f'<rect x="{cx:.1f}" y="{top_y:.1f}" width="{bw}" height="{bh:.1f}" rx="3" fill="{fill}"/>')
+        lbl_y = top_y - 7
         if err > 0:
             y_hi, y_lo = py_b(val + err), py_b(val - err)
             mx = cx + bw / 2
             svg.append(f'<line x1="{mx:.1f}" y1="{y_hi:.1f}" x2="{mx:.1f}" y2="{y_lo:.1f}" stroke="#111827" stroke-width="1.6"/>')
             svg.append(f'<line x1="{mx-5:.1f}" y1="{y_hi:.1f}" x2="{mx+5:.1f}" y2="{y_hi:.1f}" stroke="#111827" stroke-width="1.6"/>')
             svg.append(f'<line x1="{mx-5:.1f}" y1="{y_lo:.1f}" x2="{mx+5:.1f}" y2="{y_lo:.1f}" stroke="#111827" stroke-width="1.6"/>')
-        svg.append(f'<text x="{cx + bw/2:.1f}" y="{top_y - 7:.1f}" font-size="10.5" font-weight="700" fill="{txt_c}" text-anchor="middle">{val:.2f}</text>')
-        svg.append(f'<text x="{cx + bw/2:.1f}" y="{bx_y + bx_h + 18}" font-size="10.2" fill="#374151" text-anchor="middle">{_esc(label)}</text>')
+            lbl_y = min(top_y, y_hi) - 7
+        svg.append(f'<text x="{cx + bw/2:.1f}" y="{lbl_y:.1f}" font-size="10.5" font-weight="700" fill="{txt_c}" text-anchor="middle">{val:.2f}</text>')
+        svg.append(f'<text x="{cx + bw/2:.1f}" y="{bx_y + bx_h + 18}" font-size="9.6" fill="#374151" text-anchor="middle">{_esc(label)}</text>')
 
     svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="{bx_y + bx_h + 40}" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle">Paired 3-Seed Δ = -0.0332 ± 0.0048 nats (&gt;10σ)</text>')
     svg.append("</svg>")
@@ -167,11 +169,13 @@ def build_fig2_long_context_kv(data: dict, out_path: Path) -> None:
             top = py(val)
             bh = (ax_y + ax_h) - top
             svg.append(f'<rect x="{bx:.1f}" y="{top:.1f}" width="{bw}" height="{bh:.1f}" rx="2.5" fill="{color}"/>')
+            lbl_y = top - 5
             if s[arm_k]["n_seeds"] > 1 and std > 0.005:
                 y_hi, y_lo = py(min(1.0, val + std)), py(max(0.0, val - std))
                 mx = bx + bw / 2
                 svg.append(f'<line x1="{mx:.1f}" y1="{y_hi:.1f}" x2="{mx:.1f}" y2="{y_lo:.1f}" stroke="#111827" stroke-width="1.3"/>')
-            svg.append(f'<text x="{bx + bw/2:.1f}" y="{top - 5:.1f}" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">{int(round(val*100))}%</text>')
+                lbl_y = min(top, y_hi) - 5
+            svg.append(f'<text x="{bx + bw/2:.1f}" y="{lbl_y:.1f}" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">{int(round(val*100))}%</text>')
 
         parts = g_label.split("\n")
         svg.append(f'<text x="{gx + gw/2:.1f}" y="{ax_y + ax_h + 18}" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">{_esc(parts[0])}</text>')

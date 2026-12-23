@@ -15,62 +15,62 @@
 <text x="57" y="56.0" font-size="11" fill="#4b5563" text-anchor="end">100%</text>
 <rect x="87.0" y="54.0" width="28" height="253.0" rx="2.5" fill="#64748b"/>
 <line x1="101.0" y1="52.0" x2="101.0" y2="56.0" stroke="#111827" stroke-width="1.3"/>
-<text x="101.0" y="49.0" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">99%</text>
+<text x="101.0" y="47.0" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">99%</text>
 <rect x="118.0" y="56.0" width="28" height="251.0" rx="2.5" fill="#94a3b8"/>
 <text x="132.0" y="51.0" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">98%</text>
 <rect x="149.0" y="67.9" width="28" height="239.1" rx="2.5" fill="#cbd5e1"/>
 <text x="163.0" y="62.9" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">94%</text>
 <rect x="180.0" y="59.6" width="28" height="247.4" rx="2.5" fill="#0d9488"/>
 <line x1="194.0" y1="52.3" x2="194.0" y2="67.0" stroke="#111827" stroke-width="1.3"/>
-<text x="194.0" y="54.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">97%</text>
+<text x="194.0" y="47.3" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">97%</text>
 <text x="147.5" y="325" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">T=1024 (1× ID)</text>
 <text x="147.5" y="340" font-size="10.5" fill="#4b5563" text-anchor="middle">Overwritten</text>
 <rect x="252.0" y="243.9" width="28" height="63.1" rx="2.5" fill="#64748b"/>
 <line x1="266.0" y1="211.3" x2="266.0" y2="276.5" stroke="#111827" stroke-width="1.3"/>
-<text x="266.0" y="238.9" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">25%</text>
+<text x="266.0" y="206.3" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">25%</text>
 <rect x="283.0" y="107.8" width="28" height="199.2" rx="2.5" fill="#94a3b8"/>
 <text x="297.0" y="102.8" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">78%</text>
 <rect x="314.0" y="145.6" width="28" height="161.4" rx="2.5" fill="#cbd5e1"/>
 <text x="328.0" y="140.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">63%</text>
 <rect x="345.0" y="73.6" width="28" height="233.4" rx="2.5" fill="#0d9488"/>
 <line x1="359.0" y1="71.0" x2="359.0" y2="76.1" stroke="#111827" stroke-width="1.3"/>
-<text x="359.0" y="68.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">92%</text>
+<text x="359.0" y="66.0" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">92%</text>
 <text x="312.5" y="325" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">T=2048 (2× OOD)</text>
 <text x="312.5" y="340" font-size="10.5" fill="#4b5563" text-anchor="middle">Overwritten</text>
 <rect x="417.0" y="188.1" width="28" height="118.9" rx="2.5" fill="#64748b"/>
 <line x1="431.0" y1="171.4" x2="431.0" y2="204.9" stroke="#111827" stroke-width="1.3"/>
-<text x="431.0" y="183.1" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">47%</text>
+<text x="431.0" y="166.4" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">47%</text>
 <rect x="448.0" y="138.6" width="28" height="168.4" rx="2.5" fill="#94a3b8"/>
 <text x="462.0" y="133.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">66%</text>
 <rect x="479.0" y="119.7" width="28" height="187.3" rx="2.5" fill="#cbd5e1"/>
 <text x="493.0" y="114.7" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">73%</text>
 <rect x="510.0" y="56.6" width="28" height="250.4" rx="2.5" fill="#0d9488"/>
 <line x1="524.0" y1="52.0" x2="524.0" y2="63.0" stroke="#111827" stroke-width="1.3"/>
-<text x="524.0" y="51.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">98%</text>
+<text x="524.0" y="47.0" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">98%</text>
 <text x="477.5" y="325" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">T=2048 (2× OOD)</text>
 <text x="477.5" y="340" font-size="10.5" fill="#4b5563" text-anchor="middle">Untouched</text>
 <rect x="582.0" y="272.1" width="28" height="34.9" rx="2.5" fill="#64748b"/>
 <line x1="596.0" y1="259.9" x2="596.0" y2="284.4" stroke="#111827" stroke-width="1.3"/>
-<text x="596.0" y="267.1" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">14%</text>
+<text x="596.0" y="254.9" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">14%</text>
 <rect x="613.0" y="187.5" width="28" height="119.5" rx="2.5" fill="#94a3b8"/>
 <text x="627.0" y="182.5" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">47%</text>
 <rect x="644.0" y="164.6" width="28" height="142.4" rx="2.5" fill="#cbd5e1"/>
 <text x="658.0" y="159.6" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">56%</text>
 <rect x="675.0" y="89.5" width="28" height="217.5" rx="2.5" fill="#0d9488"/>
 <line x1="689.0" y1="83.8" x2="689.0" y2="95.3" stroke="#111827" stroke-width="1.3"/>
-<text x="689.0" y="84.5" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">85%</text>
+<text x="689.0" y="78.8" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">85%</text>
 <text x="642.5" y="325" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">T=4096 (4× OOD)</text>
 <text x="642.5" y="340" font-size="10.5" fill="#4b5563" text-anchor="middle">Overwritten</text>
 <rect x="747.0" y="258.2" width="28" height="48.8" rx="2.5" fill="#64748b"/>
 <line x1="761.0" y1="238.8" x2="761.0" y2="277.6" stroke="#111827" stroke-width="1.3"/>
-<text x="761.0" y="253.2" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">19%</text>
+<text x="761.0" y="233.8" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">19%</text>
 <rect x="778.0" y="203.4" width="28" height="103.6" rx="2.5" fill="#94a3b8"/>
 <text x="792.0" y="198.4" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">41%</text>
 <rect x="809.0" y="249.2" width="28" height="57.8" rx="2.5" fill="#cbd5e1"/>
 <text x="823.0" y="244.2" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">23%</text>
 <rect x="840.0" y="78.2" width="28" height="228.8" rx="2.5" fill="#0d9488"/>
 <line x1="854.0" y1="62.7" x2="854.0" y2="93.7" stroke="#111827" stroke-width="1.3"/>
-<text x="854.0" y="73.2" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">90%</text>
+<text x="854.0" y="57.7" font-size="9.5" font-weight="700" fill="#1f2937" text-anchor="middle">90%</text>
 <text x="807.5" y="325" font-size="11" font-weight="600" fill="#111827" text-anchor="middle">T=4096 (4× OOD)</text>
 <text x="807.5" y="340" font-size="10.5" fill="#4b5563" text-anchor="middle">Untouched</text>
 <rect x="135" y="352" width="13" height="13" rx="2" fill="#64748b"/>
