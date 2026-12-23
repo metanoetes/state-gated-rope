@@ -164,10 +164,10 @@ def test_gqa_v21_analytical_backward_exactness() -> None:
 def test_gqa_v21_chunked_continuation_prefill_fixed_kv_len_and_gamma_coindexing() -> None:
     """Verify multi-chunk T>1 continuation prefill causality, fixed_kv_len unwritten-slot masking, and gamma co-indexing."""
     torch.manual_seed(123)
-    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=8, n_kv_heads=4, n_layers=2, base_d_ff=512, d_gate=32)
+    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=1024, n_heads=8, n_kv_heads=4, n_layers=2, base_d_ff=512, d_gate=32)
 
     # 1. Slow discourse EMA (high gamma) must co-index with lowest floor eps_k and gentlest helical decay lambda_k
-    sgr_attn = HelicalStateGatedGQA(d_model=512, n_heads=8, n_kv_heads=4, d_gate=32)
+    sgr_attn = HelicalStateGatedGQA(d_model=1024, n_heads=8, n_kv_heads=4, d_gate=32)
     gammas = sgr_attn.get_gammas()
     epsilons = sgr_attn.get_epsilons()
     lambdas = sgr_attn.get_lambdas()
