@@ -7,6 +7,7 @@ venv/
 dist/
 build/
 .DS_Store
+.modal.toml
 results/bpe_cache/
 results/*.bin
 *.pt
