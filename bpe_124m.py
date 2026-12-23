@@ -924,7 +924,7 @@ def _fused_qkv_62_2_fwd_op(
     clock_f32: torch.Tensor,
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, _, H, D = qkv.shape
     scale_q = math.sqrt(D / (D - 2))
     s_val = D ** 0.25
@@ -968,7 +968,7 @@ def _(
     clock_f32: torch.Tensor,
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, _, H, D = qkv.shape
     return (
         qkv.new_empty((B, H, T, D)),
@@ -986,7 +986,7 @@ def _fused_qkv_62_2_bwd_op(
     clock_f32: torch.Tensor,
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, _, H, D = qkv.shape
     scale_q = math.sqrt(D / (D - 2))
     s_val = D ** 0.25
@@ -1064,7 +1064,7 @@ def _(
     clock_f32: torch.Tensor,
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     return (
         torch.empty_like(qkv, memory_format=torch.contiguous_format),
         torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
@@ -1093,7 +1093,7 @@ def _fused_qkv_dekker_60_4_fwd_op(
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
     rotary_enabled: bool,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, H, C_tot = qkv_184.shape
     D = (C_tot + 8) // 3
     D_rot = D - 4
@@ -1167,7 +1167,7 @@ def _(
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
     rotary_enabled: bool,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, H, C_tot = qkv_184.shape
     D = (C_tot + 8) // 3
     return (
@@ -1187,7 +1187,7 @@ def _fused_qkv_dekker_60_4_bwd_op(
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
     rotary_enabled: bool,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     B, T, H, C_tot = qkv_184.shape
     D = (C_tot + 8) // 3
     D_rot = D - 4
@@ -1291,7 +1291,7 @@ def _(
     lambdas_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
     rotary_enabled: bool,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     return (
         torch.empty_like(qkv_184, memory_format=torch.contiguous_format),
         torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
@@ -1349,7 +1349,7 @@ def _fused_out_rotary_btd_bwd_op(
     attn_out: torch.Tensor,
     clock_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     B, H, T, D = attn_out.shape
     if HAS_TRITON and attn_out.is_cuda and D == 64:
         dy_c = dy_btd.contiguous()
@@ -1373,7 +1373,7 @@ def _(
     attn_out: torch.Tensor,
     clock_f32: torch.Tensor,
     inv_freq_f32: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     return (
         torch.empty_like(attn_out, memory_format=torch.contiguous_format),
         torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
@@ -1433,7 +1433,7 @@ def _clock_rotary_bwd_op(
     inv_freq_f32: torch.Tensor,
     sign: float,
     scale: float,
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     if HAS_TRITON and x.is_cuda:
         dy_c = dy.contiguous()
         x_c = x.contiguous()
@@ -1472,7 +1472,7 @@ def _(
     inv_freq_f32: torch.Tensor,
     sign: float,
     scale: float,
-) -> Tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     return (
         torch.empty_like(x, memory_format=torch.contiguous_format),
         torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
@@ -1620,7 +1620,15 @@ def flex_spiral_sdpa_64(
 
 
 class FastEMANoveltyGate(nn.Module):
-    """Chunked/Triton O(T) causal EMA cosine-novelty gate safe under bf16 autocast."""
+    """Chunked/Triton O(T) causal EMA cosine-novelty gate safe under bf16 autocast.
+
+    Supports:
+      - `mode='ema'` (default): pure EMA cosine novelty `g = tanh(kappa * novelty)` (100% backward-compatible).
+      - `mode='v21_floor'`: co-indexed descending `gamma`, smooth `1e-3` `S_{t-1}` norm, and unclamped learnable
+        syntactic floor `g = eps + (1 - eps) * tanh(kappa * novelty)` (`eps in (0, 1)`).
+      - `mode='hybrid'`: co-indexed EMA novelty + contextual residual linear gate
+        `g = sigmoid(a_h * novelty + w_h^T x_t + b_h)`.
+    """
 
     def __init__(
         self,
@@ -1628,22 +1636,51 @@ class FastEMANoveltyGate(nn.Module):
         n_heads: int,
         d_gate: int = 32,
         max_gamma: float = 0.92,
+        mode: str = "ema",
     ) -> None:
         super().__init__()
+        if mode not in ("ema", "v21_floor", "hybrid"):
+            raise ValueError(f"Unknown FastEMANoveltyGate mode: {mode!r}")
         self.n_heads = n_heads
         self.d_gate = d_gate
         self.max_gamma = max_gamma
+        self.mode = mode
         self.u_proj = nn.Linear(d_model, n_heads * d_gate, bias=False)
 
-        init_gammas = torch.linspace(0.18, max_gamma * 0.93, steps=n_heads) if n_heads > 1 else torch.tensor([0.5])
+        if mode == "ema":
+            init_gammas = torch.linspace(0.18, max_gamma * 0.93, steps=n_heads) if n_heads > 1 else torch.tensor([0.5])
+        else:
+            # Co-index slow discourse EMA (h=0) with gentlest helical decay & lowest floor, up to fast ruler (h=H-1)
+            init_gammas = torch.linspace(max_gamma * 0.94, 0.18, steps=n_heads) if n_heads > 1 else torch.tensor([0.70])
         scaled = (init_gammas / max_gamma).clamp(1e-3, 1.0 - 1e-3)
         self.gamma_logit = nn.Parameter(torch.log(scaled / (1.0 - scaled)))
 
-        target_kappa = math.atanh(0.60)
-        self.alpha = nn.Parameter(torch.full((n_heads,), math.log(math.exp(target_kappa) - 1.0)))
+        if mode == "hybrid":
+            self.nov_scale = nn.Parameter(torch.full((n_heads,), 2.0))
+            self.res_gate = nn.Linear(d_model, n_heads, bias=True)
+            if not self.res_gate.bias.is_meta:
+                with torch.no_grad():
+                    init_b = torch.linspace(-3.5, 2.0, steps=n_heads) if n_heads > 1 else torch.tensor([-0.5])
+                    self.res_gate.bias.copy_(init_b.to(device=self.res_gate.bias.device, dtype=self.res_gate.bias.dtype))
+        else:
+            target_kappa = math.atanh(0.60 if mode == "ema" else 0.65)
+            self.alpha = nn.Parameter(torch.full((n_heads,), math.log(math.exp(target_kappa) - 1.0)))
+            if mode == "v21_floor":
+                init_eps = (
+                    torch.logspace(math.log10(0.002), math.log10(0.85), steps=n_heads)
+                    if n_heads > 1
+                    else torch.tensor([0.02])
+                )
+                e_clamped = init_eps.clamp(1e-4, 1.0 - 1e-4)
+                self.eps_logit = nn.Parameter(torch.log(e_clamped / (1.0 - e_clamped)))
 
     def get_gammas(self) -> torch.Tensor:
         return self.max_gamma * torch.sigmoid(self.gamma_logit.float())
+
+    def get_epsilons(self) -> Optional[torch.Tensor]:
+        if self.mode == "v21_floor":
+            return torch.sigmoid(self.eps_logit.float())
+        return None
 
     def forward(
         self,
@@ -1678,13 +1715,36 @@ class FastEMANoveltyGate(nn.Module):
             s_prev = s_zero.float() + torch.exp(log_g * t_idx) * init_f.unsqueeze(2)
             last_state = last_zero.float() + torch.exp(log_g.squeeze(-1) * float(T)) * init_f
 
-        s_prev_norm = F.normalize(s_prev.float(), p=2.0, dim=-1, eps=1e-8)
+        if self.mode == "ema":
+            s_prev_norm = F.normalize(s_prev.float(), p=2.0, dim=-1, eps=1e-8)
+        else:
+            # Smooth soft-norm (delta=1e-3) bounds near-origin antipodal Jacobian to <= 1e3
+            s_f = s_prev.float()
+            s_prev_norm = s_f * torch.rsqrt(s_f.pow(2).sum(dim=-1, keepdim=True) + 1e-6)
         cos_sim = (u_f * s_prev_norm).sum(dim=-1)
         novelty = (1.0 - cos_sim).clamp(min=0.0, max=2.0)
+
+        if self.mode == "hybrid":
+            res_logit = self.res_gate(x).float().transpose(1, 2)
+            logits_g = self.nov_scale.float().view(1, H, 1) * novelty + res_logit
+            g = torch.sigmoid(logits_g)
+            log_one_minus_g = (-F.softplus(logits_g)) if need_log_decay else None
+            return g, log_one_minus_g, last_state
+
         kappa = F.softplus(self.alpha.float()).view(1, H, 1)
         scaled = kappa * novelty
-        g = torch.tanh(scaled)  # fp32 in [0, 1)
-        log_one_minus_g = (math.log(2.0) - F.softplus(2.0 * scaled)) if need_log_decay else None
+        tanh_g = torch.tanh(scaled)  # fp32 in [0, 1)
+        if self.mode == "v21_floor":
+            eps = torch.sigmoid(self.eps_logit.float()).view(1, H, 1)
+            g = eps + (1.0 - eps) * tanh_g
+            log_one_minus_g = (
+                torch.log((1.0 - eps).clamp(min=1e-8)) + math.log(2.0) - F.softplus(2.0 * scaled)
+                if need_log_decay
+                else None
+            )
+        else:
+            g = tanh_g
+            log_one_minus_g = (math.log(2.0) - F.softplus(2.0 * scaled)) if need_log_decay else None
         return g, log_one_minus_g, last_state
 
 
@@ -1767,8 +1827,16 @@ class ScaleAttentionArm(nn.Module):
 
     DEKKER_60_4_ARMS = (
         "v2_spiral_dekker_60_4",
+        "v21_floor_dekker_60_4",
+        "hybrid_dekker_60_4",
         "unary_spiral_dekker_60_4",
         "fox_dekker_scalar",
+    )
+
+    EMA_DEKKER_60_4_ARMS = (
+        "v2_spiral_dekker_60_4",
+        "v21_floor_dekker_60_4",
+        "hybrid_dekker_60_4",
     )
 
     VALID_ARMS = (
@@ -1780,6 +1848,9 @@ class ScaleAttentionArm(nn.Module):
         "v2_spiral_qkv",
         "v2_spiral_62_2",
         "v2_spiral_dekker_60_4",
+        "v21_floor_dekker_60_4",
+        "hybrid_dekker_60_4",
+        "split_ema2_unary10_dekker_60_4",
         "unary_spiral_dekker_60_4",
         "fixed_spiral_62_2",
         "v2_spiral_flex",
@@ -1798,6 +1869,8 @@ class ScaleAttentionArm(nn.Module):
         super().__init__()
         if arm not in self.VALID_ARMS:
             raise ValueError(f"Unknown arm {arm!r}; expected one of {self.VALID_ARMS}")
+        if arm == "split_ema2_unary10_dekker_60_4":
+            arm = "v21_floor_dekker_60_4"
         assert d_model % n_heads == 0
         self.d_model = d_model
         self.n_heads = n_heads
@@ -1822,7 +1895,11 @@ class ScaleAttentionArm(nn.Module):
 
         if arm in ("state_gated_qkv", "v2_spiral_qkv", "v2_spiral_62_2", "v2_spiral_dekker_60_4", "v2_spiral_flex", "flash_scalar_forget"):
             max_g = 0.92 if arm != "state_gated_qkv" else 0.96
-            self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=max_g)
+            self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=max_g, mode="ema")
+        elif arm == "v21_floor_dekker_60_4":
+            self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="v21_floor")
+        elif arm == "hybrid_dekker_60_4":
+            self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="hybrid")
         elif arm == "v2_full_qkv":
             self.gram_gate = FastGramSubspaceGate(d_model, n_heads, d_gate=d_gate_gram, max_gamma=0.90)
         elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4"):
@@ -1841,6 +1918,8 @@ class ScaleAttentionArm(nn.Module):
             "v2_spiral_qkv",
             "v2_spiral_62_2",
             "v2_spiral_dekker_60_4",
+            "v21_floor_dekker_60_4",
+            "hybrid_dekker_60_4",
             "unary_spiral_dekker_60_4",
             "fixed_spiral_62_2",
             "v2_spiral_flex",
@@ -1851,6 +1930,13 @@ class ScaleAttentionArm(nn.Module):
         elif arm == "flash_scalar_forget":
             init_lams = torch.logspace(math.log10(0.02), math.log10(1.20), steps=n_heads)
             self.forget_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
+
+    def _apply(self, *args: Any, **kwargs: Any) -> Any:
+        ret = super()._apply(*args, **kwargs)
+        self.inv_freq = self.inv_freq.to(dtype=torch.float32)
+        if hasattr(self, "ones_lambda") and self.ones_lambda is not None:
+            self.ones_lambda = self.ones_lambda.to(dtype=torch.float32)
+        return ret
 
     def _scaled_standard_inv_freq(self, seq_len: int) -> Tuple[torch.Tensor, float]:
         """Compute effective `inv_freq` and Q/K temperature multiplier for Dynamic-NTK or YaRN."""
@@ -1911,7 +1997,7 @@ class ScaleAttentionArm(nn.Module):
         if self.arm in self.DEKKER_60_4_ARMS:
             assert cum_clock is not None
             qkv_184 = self.qkv(x).view(B, T, self.n_heads, 3 * self.d_head - 8)
-            if self.arm == "v2_spiral_dekker_60_4":
+            if self.arm in self.EMA_DEKKER_60_4_ARMS:
                 assert ema_state is not None
                 g, _, new_ema = self.ema_gate(x, prev_state=None if (start_pos == 0 and T > 1) else ema_state)
                 lambdas = F.softplus(self.spiral_eta.float())
@@ -2056,7 +2142,7 @@ class ScaleAttentionArm(nn.Module):
 
         if self.arm in self.DEKKER_60_4_ARMS:
             qkv_184 = self.qkv(x).view(B, T, self.n_heads, 3 * self.d_head - 8)
-            if self.arm == "v2_spiral_dekker_60_4":
+            if self.arm in self.EMA_DEKKER_60_4_ARMS:
                 g, _, _ = self.ema_gate(x)  # fp32
                 clock = torch.cumsum(g, dim=-1)
                 lambdas = F.softplus(self.spiral_eta.float())
@@ -2251,17 +2337,32 @@ class ScaleLMConfig:
     param_match: bool = True
 
 
+def resolve_layer_arm(model_arm: str, layer_idx: int, n_layers: int) -> str:
+    """Resolve per-layer attention arm (supports split-depth shallow-EMA + deep-linear clocking)."""
+    if model_arm == "split_ema2_unary10_dekker_60_4":
+        n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
+        return "v21_floor_dekker_60_4" if layer_idx < n_shallow else "unary_spiral_dekker_60_4"
+    return model_arm
+
+
 def compute_matched_dff(cfg: ScaleLMConfig, arm: str) -> int:
     """Adjust MLP hidden width `d_ff` so every arm matches `standard_rope` total parameters."""
     if not cfg.param_match or arm == "standard_rope":
         return cfg.base_d_ff
 
     probe_std = ScaleAttentionArm(cfg.d_model, cfg.n_heads, "standard_rope", cfg.rope_base, cfg.d_gate_ema, cfg.d_gate_gram)
-    probe_arm = ScaleAttentionArm(cfg.d_model, cfg.n_heads, arm, cfg.rope_base, cfg.d_gate_ema, cfg.d_gate_gram)
-    extra_per_layer = sum(p.numel() for p in probe_arm.parameters()) - sum(p.numel() for p in probe_std.parameters())
-    # Each d_ff unit costs 2 * d_model parameters in (fc1, fc2)
-    delta_ff = round(extra_per_layer / (2.0 * cfg.d_model))
-    return max(64, cfg.base_d_ff - delta_ff)
+    std_per_layer = sum(p.numel() for p in probe_std.parameters())
+    extra_total = 0
+    for li in range(cfg.n_layers):
+        l_arm = resolve_layer_arm(arm, li, cfg.n_layers)
+        probe_l = ScaleAttentionArm(cfg.d_model, cfg.n_heads, l_arm, cfg.rope_base, cfg.d_gate_ema, cfg.d_gate_gram)
+        extra_total += sum(p.numel() for p in probe_l.parameters()) - std_per_layer
+    # Each d_ff unit across n_layers costs n_layers * 2 * d_model parameters in (fc1, fc2)
+    delta_ff = round(extra_total / (cfg.n_layers * 2.0 * cfg.d_model))
+    dff = max(64, cfg.base_d_ff - delta_ff)
+    if dff % 2 == 1:
+        dff -= 1  # Keep even width for packed bf16x2 cuBLAS vector alignment without exceeding baseline params
+    return dff
 
 
 class CausalBPETransformer(nn.Module):
@@ -2280,12 +2381,12 @@ class CausalBPETransformer(nn.Module):
                     d_model=cfg.d_model,
                     n_heads=cfg.n_heads,
                     d_ff=self.d_ff,
-                    arm=arm,
+                    arm=resolve_layer_arm(arm, li, cfg.n_layers),
                     rope_base=cfg.rope_base,
                     d_gate_ema=cfg.d_gate_ema,
                     d_gate_gram=cfg.d_gate_gram,
                 )
-                for _ in range(cfg.n_layers)
+                for li in range(cfg.n_layers)
             ]
         )
         self.final_norm = ScaleRMSNorm(cfg.d_model)
@@ -2305,6 +2406,21 @@ class CausalBPETransformer(nn.Module):
             nn.init.normal_(blk.fc2.weight, mean=0.0, std=residual_std)
             if hasattr(blk.attn, "ema_gate"):
                 nn.init.normal_(blk.attn.ema_gate.u_proj.weight, mean=0.0, std=std)
+                if hasattr(blk.attn.ema_gate, "res_gate"):
+                    nn.init.normal_(blk.attn.ema_gate.res_gate.weight, mean=0.0, std=std)
+                    if not blk.attn.ema_gate.res_gate.bias.is_meta:
+                        with torch.no_grad():
+                            init_b = (
+                                torch.linspace(-3.5, 2.0, steps=self.cfg.n_heads)
+                                if self.cfg.n_heads > 1
+                                else torch.tensor([-0.5])
+                            )
+                            blk.attn.ema_gate.res_gate.bias.copy_(
+                                init_b.to(
+                                    device=blk.attn.ema_gate.res_gate.bias.device,
+                                    dtype=blk.attn.ema_gate.res_gate.bias.dtype,
+                                )
+                            )
             if hasattr(blk.attn, "gram_gate"):
                 nn.init.normal_(blk.attn.gram_gate.u_proj.weight, mean=0.0, std=std)
             if hasattr(blk.attn, "unary_gate"):
@@ -2380,20 +2496,17 @@ class CausalBPETransformer(nn.Module):
         Dg = self.cfg.d_gate_ema
         k_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
         v_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
-        has_ema = self.arm in ("v2_spiral_62_2", "v2_spiral_dekker_60_4")
-        has_clock = self.arm in (
-            "v2_spiral_62_2",
-            "v2_spiral_dekker_60_4",
-            "unary_spiral_dekker_60_4",
-            "fox_dekker_scalar",
-        )
         ema_states = [
-            torch.zeros((batch_size, H, Dg), device=device, dtype=torch.float32) if has_ema else None
-            for _ in range(L)
+            torch.zeros((batch_size, H, Dg), device=device, dtype=torch.float32)
+            if self.blocks[li].attn.arm in ("v2_spiral_62_2", *ScaleAttentionArm.EMA_DEKKER_60_4_ARMS)
+            else None
+            for li in range(L)
         ]
         cum_clocks = [
-            torch.zeros((batch_size, H), device=device, dtype=torch.float32) if has_clock else None
-            for _ in range(L)
+            torch.zeros((batch_size, H), device=device, dtype=torch.float32)
+            if self.blocks[li].attn.arm in ("v2_spiral_62_2", *ScaleAttentionArm.DEKKER_60_4_ARMS)
+            else None
+            for li in range(L)
         ]
         return {
             "k": k_caches,

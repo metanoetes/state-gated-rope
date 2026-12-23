@@ -7,6 +7,23 @@ Tri Dao.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
 
+\bibitem{dao2024transformers}
+Tri Dao and Albert Gu.
+\newblock Transformers are {SSMs}: Generalized models and efficient algorithms
+  through structured state space duality.
+\newblock In {\em International Conference on Machine Learning (ICML)}, 2024.
+
+\bibitem{deepseek2024v2}
+{DeepSeek-AI}.
+\newblock {DeepSeek-V2}: A strong, economical, and efficient mixture-of-experts
+  language model.
+\newblock {\em arXiv preprint arXiv:2405.04434}, 2024.
+
+\bibitem{dekker1971floating}
+Theodorus~J. Dekker.
+\newblock A floating-point technique for extending the available precision.
+\newblock {\em Numerische Mathematik}, 18(3):224--242, 1971.
+
 \bibitem{garciacastellanos2026rove}
 Alejandro Garc{\'i}a-Castellanos, Maurice Weiler, and Erik~J. Bekkers.
 \newblock Rotary value embeddings.
@@ -17,6 +34,20 @@ Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 \newblock Contextual position encoding: Learning to count what's important.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
+
+\bibitem{katsch2024gateloop}
+Tobias Katsch.
+\newblock {GateLoop}: Fully data-controlled linear recurrence for sequence
+  modeling.
+\newblock {\em arXiv preprint arXiv:2311.01927}, 2024.
+
+\bibitem{kazemnejad2023impact}
+Amirhossein Kazemnejad, Inkit Padhi, Karthikeyan Natesan~Ramamurthy, Payel Das,
+  and Siva Reddy.
+\newblock The impact of positional encoding on length generalization in
+  transformers.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2023.
 
 \bibitem{kwon2023vllm}
 Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
@@ -85,6 +116,12 @@ Yutao Sun, Li~Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim,
 \newblock A length-extrapolatable transformer.
 \newblock In {\em Association for Computational Linguistics (ACL)}, 2023.
 
+\bibitem{yang2025gateddeltanet}
+Songlin Yang, Jan Kautz, and Ali Hatamizadeh.
+\newblock Gated delta networks: Improving {Mamba2} with delta rule.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2025.
+
 \bibitem{yang2025path}
 Songlin Yang, Yikang Shen, Kaiyue Wen, Shawn Tan, Mayank Mishra, Liliang Ren,
   Rameswar Panda, and Yoon Kim.
@@ -93,5 +130,11 @@ Songlin Yang, Yikang Shen, Kaiyue Wen, Shawn Tan, Mayank Mishra, Liliang Ren,
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2025.
 \newblock arXiv:2505.16381.
+
+\bibitem{ye2025differential}
+Tianzhu Ye, Li~Dong, Yuqing Xia, Yutao Sun, Yi~Zhu, Gao Huang, and Furu Wei.
+\newblock Differential transformer.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2025.
 
 \end{thebibliography}

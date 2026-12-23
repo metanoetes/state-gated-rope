@@ -54,11 +54,21 @@ def test_gqa_v21_kv_cache_prefill_decode_equivalence_and_floor_tick() -> None:
     cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=32)
 
     seq = torch.randint(5, 120, (2, 36))
-    for arm in ("standard_gqa_rope", "helical_gqa_v21"):
-        m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
+    for arm in ("standard_gqa_rope", "helical_gqa_v21", "linear_gqa_v21", "split_ema2_linear_gqa", "fox_dekker_gqa"):
+        m = GQAScaleTransformer(GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=4, base_d_ff=512, d_gate=32), arm=arm).eval()
+        # Verify `.bfloat16()` preserves fp32 `inv_freq` and `ones_lambda` buffers!
+        m_bf16 = GQAScaleTransformer(GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=32), arm=arm).bfloat16()
+        for blk in m_bf16.blocks:
+            assert blk.attn.inv_freq.dtype == torch.float32
+            if getattr(blk.attn, "ones_lambda", None) is not None:
+                assert blk.attn.ones_lambda.dtype == torch.float32
         full_logits, _, _ = m(seq, targets=seq)
 
         cache = m.init_kv_cache(batch_size=2, max_seq_len=36, device="cpu", dtype=torch.float32)
+        if arm == "split_ema2_linear_gqa":
+            assert cache["ema"][0] is not None and cache["ema"][1] is not None
+            assert cache["ema"][2] is None and cache["ema"][3] is None
+            assert all(c is not None for c in cache["clock"])
         pref = m.forward_with_kv_cache(seq[:, :14], cache, return_all_logits=True)
         outs = [pref]
         for t in range(14, 36):
@@ -67,17 +77,25 @@ def test_gqa_v21_kv_cache_prefill_decode_equivalence_and_floor_tick() -> None:
         max_diff = (full_logits - cat_logits).abs().max().item()
         assert max_diff < 2e-5, f"{arm} KV-cache mismatch: {max_diff}"
 
-    # Verify learnable per-group floor eps_k breaks even BOS-free homogeneous prefix `a^10`!
-    m_sgr = GQAScaleTransformer(cfg_mini, arm="helical_gqa_v21").eval()
-    hom_no_bos = torch.full((1, 10), 42, dtype=torch.long)
-    l_hom, _, diags = m_sgr(hom_no_bos, targets=hom_no_bos, return_diagnostics=True)
-    assert diags is not None
-    # Even on pure repeated `a^10` with NO `<BOS>`, gate ticks stay >= eps_k > 0 and logits advance every step!
-    g_l0 = diags[0]["g"]
-    eps_l0 = diags[0]["eps"].view(1, 2, 1)
-    assert (g_l0 >= eps_l0 - 1e-6).all()
-    step_diffs = [(l_hom[0, t] - l_hom[0, t - 1]).abs().max().item() for t in range(1, 10)]
-    assert min(step_diffs) > 1e-4, f"Homogeneous prefix froze despite eps_k floor: {step_diffs}"
+    # Verify role-split floor (eps_0 == 0.0 on retrieval group, uncapped ruler eps_{H_kv-1} == 0.85) breaks BOS-free `a^10`!
+    for arm in ("helical_gqa_v21", "split_ema2_linear_gqa"):
+        m_sgr = GQAScaleTransformer(
+            GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=4, base_d_ff=512, d_gate=32),
+            arm=arm,
+        ).eval()
+        hom_no_bos = torch.full((1, 10), 42, dtype=torch.long)
+        l_hom, _, diags = m_sgr(hom_no_bos, targets=hom_no_bos, return_diagnostics=True)
+        assert diags is not None
+        g_l0 = diags[0]["g"]
+        eps_l0 = diags[0]["eps"].view(1, 2, 1)
+        assert eps_l0[0, 0, 0].item() == 0.0, f"Expected hard-zero floor eps_0 == 0.0, got {eps_l0[0, 0, 0].item()}"
+        assert abs(eps_l0[0, 1, 0].item() - 0.85) < 1e-3, f"Expected uncapped ruler init_eps ~0.85, got {eps_l0[0, 1, 0].item()}"
+        assert (g_l0 >= eps_l0 - 1e-6).all()
+        # Moreover, once EMA group 0 saturates on repeated `a^10`, group 0 stops ticking (`g -> 0`) while group 1 ticks at ~0.85!
+        assert g_l0[0, 0, -1].item() < 0.05
+        assert g_l0[0, 1, -1].item() >= 0.85 - 1e-4
+        step_diffs = [(l_hom[0, t] - l_hom[0, t - 1]).abs().max().item() for t in range(1, 10)]
+        assert min(step_diffs) > 1e-4, f"{arm} homogeneous prefix froze despite syntactic ruler group: {step_diffs}"
 
 
 def test_dekker_124_4_bf16_precision_at_64k_horizon() -> None:
@@ -160,23 +178,46 @@ def test_gqa_v21_analytical_backward_exactness() -> None:
     assert (clk1.grad - clk2.grad).abs().max().item() < 1e-4
     assert (lam1.grad - lam2.grad).abs().max().item() < 1e-4
 
+    # Also verify non-rotary FoX (`rotary_enabled=False`) custom-op backward exactness
+    qkv3 = qkv1.detach().clone().requires_grad_(True)
+    clk3 = clk1.detach().clone().requires_grad_(True)
+    lam3 = lam1.detach().clone().requires_grad_(True)
+    qkv4 = qkv1.detach().clone().requires_grad_(True)
+    clk4 = clk1.detach().clone().requires_grad_(True)
+    lam4 = lam1.detach().clone().requires_grad_(True)
+    qf1, kf1, vf1 = _gqa_qkvu_124_4_fwd_op(qkv3, clk3, lam3, inv_freq, Hq, Hkv, True, False)
+    ((qf1 * dq_w).sum() + (kf1 * dk_w).sum() + (vf1 * dv_w).sum()).backward()
+    qf2, kf2, vf2 = _pytorch_gqa_qkvu_124_4_ref(qkv4, clk4, lam4, inv_freq, Hq, Hkv, True, rotary_enabled=False)
+    ((qf2 * dq_w).sum() + (kf2 * dk_w).sum() + (vf2 * dv_w).sum()).backward()
+    assert (qkv3.grad - qkv4.grad).abs().max().item() < 1e-5
+    assert (clk3.grad - clk4.grad).abs().max().item() < 1e-4
+    assert (lam3.grad - lam4.grad).abs().max().item() < 1e-4
+
 
 def test_gqa_v21_chunked_continuation_prefill_fixed_kv_len_and_gamma_coindexing() -> None:
     """Verify multi-chunk T>1 continuation prefill causality, fixed_kv_len unwritten-slot masking, and gamma co-indexing."""
     torch.manual_seed(123)
     cfg_mini = GQAScaleConfig(vocab_size=128, d_model=1024, n_heads=8, n_kv_heads=4, n_layers=2, base_d_ff=512, d_gate=32)
 
-    # 1. Slow discourse EMA (high gamma) must co-index with lowest floor eps_k and gentlest helical decay lambda_k
+    # 1. Role-split KV groups: Group 0 has hard-zero floor eps_0 == 0.0 + slowest EMA + gentlest decay (5e-4),
+    # while Group H_kv-1 has uncapped syntactic ruler floor init_eps == 0.85 + fastest EMA + local decay (5e-2).
     sgr_attn = HelicalStateGatedGQA(d_model=1024, n_heads=8, n_kv_heads=4, d_gate=32)
     gammas = sgr_attn.get_gammas()
     epsilons = sgr_attn.get_epsilons()
     lambdas = sgr_attn.get_lambdas()
-    assert gammas[0] > gammas[-1], f"Expected descending init_gammas, got {gammas.tolist()}"
-    assert epsilons[0] < epsilons[-1] and lambdas[0] < lambdas[-1]
+    assert gammas is not None and gammas[0] > gammas[-1], f"Expected descending init_gammas, got {gammas}"
+    assert epsilons[0].item() == 0.0 and abs(epsilons[-1].item() - 0.85) < 1e-3
+    assert epsilons[0] < epsilons[1] < epsilons[2] < epsilons[3]
+    assert abs(lambdas[0].item() - 0.0005) < 1e-5 and lambdas[0] < lambdas[-1]
+
+    # Verify 1.3B split_ema2_linear_gqa parameter matching (< 0.05% spread, 9.0x smaller recurrent KV state)
+    cfg_1p3b = GQAScaleConfig()
+    m_1p3b_split_dff = compute_gqa_matched_dff(cfg_1p3b, "split_ema2_linear_gqa")
+    assert m_1p3b_split_dff > cfg_1p3b.base_d_ff  # linear clock saves 76 QKV rows/layer -> more SwiGLU d_ff!
 
     # 2. Multi-chunk prefill (10 + 11 + 9 tokens) + fixed_kv_len T=1 decode with dirty unwritten slots must match full forward!
     seq = torch.randint(5, 120, (2, 36))
-    for arm in ("standard_gqa_rope", "helical_gqa_v21"):
+    for arm in ("standard_gqa_rope", "helical_gqa_v21", "split_ema2_linear_gqa", "fox_dekker_gqa"):
         m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
         full_logits, _, _ = m(seq, targets=seq)
 

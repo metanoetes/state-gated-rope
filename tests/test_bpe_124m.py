@@ -220,9 +220,16 @@ def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
         assert causal_err < tol, f"Dekker bf16 decay error too large at lam={lam_val}: {causal_err}"
 
     # 3. Zero dead QKV weights + chunked continuation prefill + T=1 decode + true_dynamic_yarn Q1 invariance
-    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=2, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=3, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
     seq = torch.randint(5, 120, (2, 28))
-    for arm in ("v2_spiral_dekker_60_4", "unary_spiral_dekker_60_4", "fox_dekker_scalar"):
+    for arm in (
+        "v2_spiral_dekker_60_4",
+        "v21_floor_dekker_60_4",
+        "hybrid_dekker_60_4",
+        "split_ema2_unary10_dekker_60_4",
+        "unary_spiral_dekker_60_4",
+        "fox_dekker_scalar",
+    ):
         m = CausalBPETransformer(cfg_mini, arm=arm)
         full_logits, loss, _ = m(seq, targets=seq)
         assert loss is not None
@@ -234,6 +241,9 @@ def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
         m.eval()
         full_eval, _, _ = m(seq, targets=seq)
         cache = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        if arm == "split_ema2_unary10_dekker_60_4":
+            # Verify shallow layers keep EMA state while deep layer omits EMA state (1-float/head clock only)
+            assert cache["ema"][0] is not None and cache["ema"][1] is not None and cache["ema"][2] is None
         p1 = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
         p2 = m.forward_with_kv_cache(seq[:, 10:20], cache, return_all_logits=True)  # tests T>1 continuation!
         steps = [p1, p2]
@@ -242,6 +252,12 @@ def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
         cat_eval = torch.cat(steps, dim=1)
         assert (full_eval - cat_eval).abs().max().item() < 1e-5, f"Chunked+step KV mismatch on {arm}"
 
+    # Verify v21_floor breaks BOS-free homogeneous prefix symmetry `a^8` immediately
+    m_v21 = CausalBPETransformer(cfg_mini, arm="v21_floor_dekker_60_4").eval()
+    hom8 = torch.full((1, 8), 42, dtype=torch.long)
+    l_v21, _, _ = m_v21(hom8, targets=hom8)
+    assert (l_v21[0, 2] - l_v21[0, 1]).abs().max().item() > 1e-4
+
     m_std = CausalBPETransformer(cfg_mini, arm="standard_rope").eval()
     x_long = torch.randint(5, 120, (2, 64))
     raw_64, _, _ = m_std(x_long, targets=x_long)
@@ -249,4 +265,12 @@ def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
     dyn_64, _, _ = m_std(x_long, targets=x_long)
     # Q1 (positions < 32) must have ZERO distortion under true per-position Dynamic-YaRN!
     assert (dyn_64[:, :32, :] - raw_64[:, :32, :]).abs().max().item() < 1e-6
+
+    # Verify `.bfloat16()` preserves fp32 `inv_freq` and `ones_lambda` on 124M scale arms!
+    for arm in ("standard_rope", "v2_spiral_dekker_60_4", "fox_dekker_scalar"):
+        m_bf = CausalBPETransformer(cfg_mini, arm=arm).bfloat16()
+        for blk in m_bf.blocks:
+            assert blk.attn.inv_freq.dtype == torch.float32
+            if hasattr(blk.attn, "ones_lambda") and blk.attn.ones_lambda is not None:
+                assert blk.attn.ones_lambda.dtype == torch.float32
 

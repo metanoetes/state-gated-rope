@@ -93,6 +93,7 @@ def _bench_cudagraph_decode(
         cache["v"][li][:, :, :kv_len, :].normal_(0.0, 0.02)
         if cache["ema"][li] is not None:
             cache["ema"][li].normal_(0.0, 0.1)
+        if cache["clock"][li] is not None:
             cache["clock"][li].fill_(kv_len * 0.35)
     cache["pos"] = kv_len
 

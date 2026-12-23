@@ -1,9 +1,9 @@
-# State-Gated RoPE — 12-Layer / 124M `FineWeb-Edu` 3-Seed Verdict & 6-Checkpoint Audit (`7.5B` Tokens Across 15 H100 Runs)
+# State-Gated RoPE — 12-Layer / 124M `FineWeb-Edu` 3-Seed Verdict & 9-Checkpoint Audit (`9.0B` Tokens Across 18 H100 Runs)
 
-Pre-registered in [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md); full outputs in [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md) (4-arm `500M`-token factorial), [`results/fineweb_124m_confirmatory_500m_3seed_62_2.md`](results/fineweb_124m_confirmatory_500m_3seed_62_2.md) (5-run 3-seed `d_head = 64` fused replication), [`results/fineweb_124m_gate_b4_pass.md`](results/fineweb_124m_gate_b4_pass.md) (Gate-B4 throughput benchmark), [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) (`fixed_spiral_62_2` control & `CUDAGraph` `T=1` decode), [`results/audit_closure_124m.md`](results/audit_closure_124m.md) (14-bit Dekker double-`bf16` `60+4`, `unary_spiral_dekker_60_4`, authentic unclamped `fox_dekker_scalar`, full `5.0M` `FineWeb-Edu`, `1.84M` Python code, and `16k` true `Dynamic-YaRN`), and merged aggregate [`results/fineweb_124m_all_9runs_4p5B.json`](results/fineweb_124m_all_9runs_4p5B.json).
+Pre-registered in [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md); full outputs in [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md) (4-arm `500M`-token factorial), [`results/fineweb_124m_confirmatory_500m_3seed_62_2.md`](results/fineweb_124m_confirmatory_500m_3seed_62_2.md) (5-run 3-seed `d_head = 64` fused replication), [`results/fineweb_124m_gate_b4_pass.md`](results/fineweb_124m_gate_b4_pass.md) (Gate-B4 throughput benchmark), [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) (`fixed_spiral_62_2` control & `CUDAGraph` `T=1` decode), [`results/audit_closure_124m.md`](results/audit_closure_124m.md) (14-bit Dekker double-`bf16` `60+4`, `unary_spiral_dekker_60_4`, authentic unclamped `fox_dekker_scalar`, full `5.0M` `FineWeb-Edu`, `1.84M` Python code, and `16k` true `Dynamic-YaRN`), [`results/decisive_closure_124m.md`](results/decisive_closure_124m.md) (unified 9-checkpoint & 100%-frozen-clock `16k` KV-overwrite audit across `v21_floor_dekker_60_4`, `hybrid_dekker_60_4`, and `split_ema2_unary10_dekker_60_4`), and merged 9-run 3-seed aggregate [`results/fineweb_124m_all_9runs_4p5B.json`](results/fineweb_124m_all_9runs_4p5B.json).
 
-- **Backbone:** 12-layer GPT-2-scale pre-norm Transformer (`vocab_size = 50,304`, `d_model = 768`, `n_heads = 12`, `d_head = 64`, tied embeddings, `RMSNorm`, `bf16` mixed precision, `torch.compile`), strictly parameter-matched across all arms to **`123,587,328 – 123,587,760` parameters (`< 0.00035%` spread)** by reducing MLP hidden width on gated arms (`d_ff = 2880` vs. `3072`).
-- **Training Horizon:** **`7,630` steps × `65,536` tokens/step = `500,039,680` `FineWeb-Edu` tokens per run** × **9 full `124M` runs = `4.50B` `FineWeb-Edu` tokens trained on NVIDIA H100 GPUs** (`$14.20` for the 9 full `500M`-token runs; `$15.68` total including smoke & kernel benchmarks out of `$30.00` Modal free credit).
+- **Backbone:** 12-layer GPT-2-scale pre-norm Transformer (`vocab_size = 50,304`, `d_model = 768`, `n_heads = 12`, `d_head = 64`, tied embeddings, `RMSNorm`, `bf16` mixed precision, `torch.compile`), strictly parameter-matched across all arms to **`123.57M – 123.59M` parameters** by adjusting MLP hidden width (`d_ff ∈ {2880, 2922, 2928, 3072, 3082, 3114}`).
+- **Training Horizon:** **`7,630` steps × `65,536` tokens/step = `500,039,680` `FineWeb-Edu` tokens per run** × **18 full `124M` runs = `9.00B` `FineWeb-Edu` tokens trained on NVIDIA H100 GPUs** (plus `$0.55` `1.3B` `16:4` GQA H100 benchmark).
 
 ---
 
@@ -93,8 +93,27 @@ Training 3 additional `123.59M`-parameter (`500M`-token, `seed=0`) models with 1
 
 ---
 
-## 7. Production `1.3B` `16:4` GQA (`d_head = 128`) `v2.1` H100 Scaling-Readiness & `64k` Precision ([`results/gqa_v21_1p3b_h100_bench.md`](results/gqa_v21_1p3b_h100_bench.md))
+## 7. Decisive 9-Checkpoint & 100%-Frozen-Clock `16k` Closure ([`results/decisive_closure_124m.md`](results/decisive_closure_124m.md))
 
+Training 3 additional unified clock `124M` arms (`500M` tokens/arm, `seed=0`, `$6.64` H100 spend; `18` total `500M`-token runs = `9.00B` tokens) and evaluating all **9 saved pure unprobed checkpoints** on fixed BPE Python indentation (`n = 41,053` at `>=8` spaces, `n = 17,242` at `>=12` spaces) and a **100%-frozen-clock KV-overwrite probe** out to **`T = 16,384` (`16×` trained context)**:
+
+| Model (`s0` unprobed) | Full `5M` FW (`PPL`) | `WT-103` (`PPL`) | `LAMBADA` Acc (`PPL`) | Python All (`PPL`) | 1st-Tok `>=12`-Indent NLL | Frozen-Clock `16k` Prose Over/Unt. | Frozen-Clock `16k` Boiler Over/Unt. | `16k` Stream / Doc `Q4` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `standard_rope` (`d_ff=3072`) | `3.4868` (`32.68`) | `62.04` | `17.89%` (`164.5`) | `3.3151` (`27.52`) | `8.6947` | `0.086 / 0.102` (`Dyn-YaRN: 0.445 / 0.922`) | `0.086 / 0.078` | `6.671 / 6.212` |
+| `fox_dekker_scalar` (`d_ff=3114`) | `3.4746` (`32.29`) | `61.52` | `17.25%` (`161.3`) | `3.3204` (`27.67`) | `10.9292` | **`0.984`** `/ 0.070` (`93%` early erased!) | `0.961 / 0.156` | **`3.318 / 3.326`** |
+| `fixed_spiral_62_2` (`d_ff=3072`) | `3.4723` (`32.21`) | `61.84` | `17.21%` (`165.4`) | `3.2897` (`26.84`) | `8.9343` | `0.508 / 0.062` (`93.8%` early erased!) | `0.539 / 0.070` | `3.385 / 3.432` |
+| **`unary_spiral_dekker_60_4`** (`3114`) | **`3.4544` (`31.64`)** | `59.10` | `18.28%` (`141.3`) | `3.2859` (`26.73`) | `10.8510` | `0.781 /` **`0.781`** (`#1` `16k` prose!) | `0.781 / 0.586` | `3.370 / 3.370` |
+| **`v2_spiral_62_2`** (`2880`) | `3.4561` (`31.69`) | **`58.73`** | `18.34%` (`138.0`) | `3.3058` (`27.27`) | `8.7286` | `0.914 / 0.398` | `0.953 / 0.602` | `3.391 / 3.397` |
+| **`v2_spiral_dekker_60_4`** (`2928`) | `3.4577` (`31.74`) | `59.63` | `18.80%` (`138.9`) | `3.3860` (`29.55`) | **`8.3639`** | `0.844 / 0.547` (`+14.9 pp` vs `62+2`!) | `0.859 / 0.656` | `3.367 / 3.380` |
+| **`v21_floor_dekker_60_4`** (`2928`) | `3.4566` (`31.71`) | `60.19` | **`18.82%` (`137.3`)** | `3.3230` (`27.74`) | `10.2674` | `0.773 / 0.297` (all-head floor leak) | `0.898 / 0.375` | `3.384 / 3.391` |
+| **`hybrid_dekker_60_4`** (`2922`) | `3.4558` (`31.68`) | `59.51` | `17.99%` (`145.8`) | `3.2838` (`26.68`) | `10.8658` | `0.977 / 0.312` (`2.3%` stale err) | **`0.984 / 0.719`** | `3.395 / 3.375` |
+| **`split_ema2_unary10_dekker_60_4`** (`3082`) | `3.4560` (`31.69`) | `60.42` | `17.70%` (`156.2`) | **`3.2203` (`25.04`)** | `9.5330` | `0.812 / 0.305` (`L0–L1` used `v21_floor`) | `0.828 / 0.398` | `3.365 /` **`3.361`** |
+
+---
+
+## 8. Production `1.3B` `16:4` GQA (`d_head = 128`) `v2.1` Role-Split & Split-Depth Engine ([`state_gated_rope/gqa_v21.py`](state_gated_rope/gqa_v21.py), [`results/gqa_v21_1p3b_h100_bench.md`](results/gqa_v21_1p3b_h100_bench.md))
+
+- **Role-Split Floor & Split-Depth GQA:** Hard-masks $\epsilon_0 \equiv 0$ ($\lambda_0 = 5\times 10^{-4}$) on retrieval KV group `0` to eliminate `16k–64k` floor-tick leakage while uncapping `max_eps = 1.0` ($\text{init } \epsilon_{H_{\text{kv}}-1} = 0.85$) on syntactic ruler group `H_kv - 1`, alongside **`split_ema2_linear_gqa`** (`L0–L1` role-split EMA + `L2–L23` 1-float linear clocks, `9.0×` smaller recurrent KV state = `352` floats across 24 layers).
 - **`1.25B` (`24L, d=2048, H_q=16, H_kv=4, d_head=128`, `99.71%` SwiGLU MLP retained via fused `W_qkvu`) on H100 80GB (`$0.55`):**
   - **Compiled Training (`fwd + bwd`, `torch.compile`):** **`68.7k tok/s` (`0.939×`)** at `T=1,024`, **`60.2k tok/s` (`0.951×`)** at `T=4,096`, and **`42.7k tok/s` (`0.980×`)** at `T=16,384`.
   - **`CUDAGraph` `T = 1` Decode (`4,096` KV Cache, Single-Kernel Triton `_gqa_decode_step_124_4_kernel`):** **`474.6 tok/s` (`0.968×`)** at `B=1` and **`7,090.1 tok/s` (`0.981×`)** at `B=32`.
