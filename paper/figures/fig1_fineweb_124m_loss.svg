@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" width="920" height="390" style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">
+<text x="70" y="30" font-size="14" font-weight="700" fill="#111827">A. 124M FineWeb-Edu Training Loss (100M–500M Tokens, 3-Seed Mean)</text>
+<rect x="70" y="58" width="450" height="265" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>
+<line x1="70" y1="308.3" x2="520" y2="308.3" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="312.3" font-size="11" fill="#4b5563" text-anchor="end">3.3</text>
+<line x1="70" y1="249.4" x2="520" y2="249.4" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="253.4" font-size="11" fill="#4b5563" text-anchor="end">3.5</text>
+<line x1="70" y1="190.5" x2="520" y2="190.5" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="194.5" font-size="11" fill="#4b5563" text-anchor="end">3.7</text>
+<line x1="70" y1="131.6" x2="520" y2="131.6" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="135.6" font-size="11" fill="#4b5563" text-anchor="end">3.9</text>
+<line x1="70" y1="72.7" x2="520" y2="72.7" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="76.7" font-size="11" fill="#4b5563" text-anchor="end">4.1</text>
+<line x1="70.0" y1="58" x2="70.0" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="70.0" y="341" font-size="11" fill="#4b5563" text-anchor="middle">100M</text>
+<line x1="126.2" y1="58" x2="126.2" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="126.2" y="341" font-size="11" fill="#4b5563" text-anchor="middle">150M</text>
+<line x1="182.5" y1="58" x2="182.5" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="182.5" y="341" font-size="11" fill="#4b5563" text-anchor="middle">200M</text>
+<line x1="238.8" y1="58" x2="238.8" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="238.8" y="341" font-size="11" fill="#4b5563" text-anchor="middle">250M</text>
+<line x1="295.0" y1="58" x2="295.0" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="295.0" y="341" font-size="11" fill="#4b5563" text-anchor="middle">300M</text>
+<line x1="351.2" y1="58" x2="351.2" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="351.2" y="341" font-size="11" fill="#4b5563" text-anchor="middle">350M</text>
+<line x1="407.5" y1="58" x2="407.5" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="407.5" y="341" font-size="11" fill="#4b5563" text-anchor="middle">400M</text>
+<line x1="463.8" y1="58" x2="463.8" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="463.8" y="341" font-size="11" fill="#4b5563" text-anchor="middle">450M</text>
+<line x1="520.0" y1="58" x2="520.0" y2="323" stroke="#f3f4f6" stroke-width="1"/>
+<text x="520.0" y="341" font-size="11" fill="#4b5563" text-anchor="middle">500M</text>
+<text x="295.0" y="363" font-size="12" font-weight="600" fill="#374151" text-anchor="middle">Training Tokens (T = 1024, 123.59M Matched Params)</text>
+<text x="20" y="190.5" font-size="12" font-weight="600" fill="#374151" text-anchor="middle" transform="rotate(-90 20 190.5)">Cross-Entropy Loss (nats)</text>
+<polyline fill="none" stroke="#9ca3af" stroke-width="1.8" stroke-dasharray="5,3" points="70.0,91.8 126.2,166.6 182.5,167.1 238.8,216.0 295.0,225.0 351.2,256.0 407.5,251.4 463.8,262.9 520.0,293.8"/>
+<circle cx="70.0" cy="91.8" r="3.2" fill="#9ca3af"/>
+<circle cx="126.2" cy="166.6" r="3.2" fill="#9ca3af"/>
+<circle cx="182.5" cy="167.1" r="3.2" fill="#9ca3af"/>
+<circle cx="238.8" cy="216.0" r="3.2" fill="#9ca3af"/>
+<circle cx="295.0" cy="225.0" r="3.2" fill="#9ca3af"/>
+<circle cx="351.2" cy="256.0" r="3.2" fill="#9ca3af"/>
+<circle cx="407.5" cy="251.4" r="3.2" fill="#9ca3af"/>
+<circle cx="463.8" cy="262.9" r="3.2" fill="#9ca3af"/>
+<circle cx="520.0" cy="293.8" r="3.2" fill="#9ca3af"/>
+<polyline fill="none" stroke="#475569" stroke-width="2.2" points="70.0,83.8 126.2,155.7 182.5,168.8 238.8,215.6 295.0,220.3 351.2,249.6 407.5,264.7 463.8,268.5 520.0,289.7"/>
+<circle cx="70.0" cy="83.8" r="3.2" fill="#475569"/>
+<circle cx="126.2" cy="155.7" r="3.2" fill="#475569"/>
+<circle cx="182.5" cy="168.8" r="3.2" fill="#475569"/>
+<circle cx="238.8" cy="215.6" r="3.2" fill="#475569"/>
+<circle cx="295.0" cy="220.3" r="3.2" fill="#475569"/>
+<circle cx="351.2" cy="249.6" r="3.2" fill="#475569"/>
+<circle cx="407.5" cy="264.7" r="3.2" fill="#475569"/>
+<circle cx="463.8" cy="268.5" r="3.2" fill="#475569"/>
+<circle cx="520.0" cy="289.7" r="3.2" fill="#475569"/>
+<polyline fill="none" stroke="#0f766e" stroke-width="2.8" points="70.0,100.5 126.2,170.3 182.5,180.9 238.8,228.5 295.0,231.9 351.2,261.7 407.5,275.1 463.8,279.0 520.0,301.5"/>
+<circle cx="70.0" cy="100.5" r="3.2" fill="#0f766e"/>
+<circle cx="126.2" cy="170.3" r="3.2" fill="#0f766e"/>
+<circle cx="182.5" cy="180.9" r="3.2" fill="#0f766e"/>
+<circle cx="238.8" cy="228.5" r="3.2" fill="#0f766e"/>
+<circle cx="295.0" cy="231.9" r="3.2" fill="#0f766e"/>
+<circle cx="351.2" cy="261.7" r="3.2" fill="#0f766e"/>
+<circle cx="407.5" cy="275.1" r="3.2" fill="#0f766e"/>
+<circle cx="463.8" cy="279.0" r="3.2" fill="#0f766e"/>
+<circle cx="520.0" cy="301.5" r="3.2" fill="#0f766e"/>
+<rect x="245" y="72" width="262" height="72" rx="5" fill="#ffffff" stroke="#e5e7eb"/>
+<line x1="257" y1="90" x2="281" y2="90" stroke="#0f766e" stroke-width="2.8"/>
+<text x="289" y="94" font-size="11.5" font-weight="600" fill="#0f766e">v2_spiral_62_2 (3-seed mean: 3.323)</text>
+<line x1="257" y1="110" x2="281" y2="110" stroke="#475569" stroke-width="2.2"/>
+<text x="289" y="114" font-size="11.5" fill="#334155">standard_rope (3-seed mean: 3.363)</text>
+<line x1="257" y1="130" x2="281" y2="130" stroke="#9ca3af" stroke-width="1.8" stroke-dasharray="5,3"/>
+<text x="289" y="134" font-size="11.5" fill="#6b7280">flash_scalar_forget / FoX (3.349)</text>
+<text x="585" y="30" font-size="14" font-weight="700" fill="#111827">B. Held-Out 5M-Token Val Perplexity (↓)</text>
+<rect x="585" y="58" width="305" height="265" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>
+<line x1="585" y1="267.8" x2="890" y2="267.8" stroke="#e5e7eb" stroke-width="1"/>
+<text x="578" y="271.8" font-size="11" fill="#4b5563" text-anchor="end">31.5</text>
+<line x1="585" y1="212.6" x2="890" y2="212.6" stroke="#e5e7eb" stroke-width="1"/>
+<text x="578" y="216.6" font-size="11" fill="#4b5563" text-anchor="end">32.0</text>
+<line x1="585" y1="157.4" x2="890" y2="157.4" stroke="#e5e7eb" stroke-width="1"/>
+<text x="578" y="161.4" font-size="11" fill="#4b5563" text-anchor="end">32.5</text>
+<line x1="585" y1="102.2" x2="890" y2="102.2" stroke="#e5e7eb" stroke-width="1"/>
+<text x="578" y="106.2" font-size="11" fill="#4b5563" text-anchor="end">33.0</text>
+<rect x="602.5" y="88.9" width="40" height="234.1" rx="3" fill="#cbd5e1"/>
+<text x="622.5" y="81.9" font-size="10.5" font-weight="700" fill="#475569" text-anchor="middle">33.12</text>
+<text x="622.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">FoX Decay</text>
+<rect x="660.0" y="145.2" width="40" height="177.8" rx="3" fill="#94a3b8"/>
+<text x="680.0" y="138.2" font-size="10.5" font-weight="700" fill="#334155" text-anchor="middle">32.61</text>
+<text x="680.0" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Unary Gate</text>
+<rect x="717.5" y="139.7" width="40" height="183.3" rx="3" fill="#64748b"/>
+<line x1="737.5" y1="127.6" x2="737.5" y2="151.9" stroke="#111827" stroke-width="1.6"/>
+<line x1="732.5" y1="127.6" x2="742.5" y2="127.6" stroke="#111827" stroke-width="1.6"/>
+<line x1="732.5" y1="151.9" x2="742.5" y2="151.9" stroke="#111827" stroke-width="1.6"/>
+<text x="737.5" y="132.7" font-size="10.5" font-weight="700" fill="#1e293b" text-anchor="middle">32.66</text>
+<text x="737.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Std RoPE</text>
+<rect x="775.0" y="257.9" width="40" height="65.1" rx="3" fill="#0d9488"/>
+<line x1="795.0" y1="252.3" x2="795.0" y2="263.4" stroke="#111827" stroke-width="1.6"/>
+<line x1="790.0" y1="252.3" x2="800.0" y2="252.3" stroke="#111827" stroke-width="1.6"/>
+<line x1="790.0" y1="263.4" x2="800.0" y2="263.4" stroke="#111827" stroke-width="1.6"/>
+<text x="795.0" y="250.9" font-size="10.5" font-weight="700" fill="#0f766e" text-anchor="middle">31.59</text>
+<text x="795.0" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Spiral 62+2</text>
+<rect x="832.5" y="270.0" width="40" height="53.0" rx="3" fill="#115e59"/>
+<text x="852.5" y="263.0" font-size="10.5" font-weight="700" fill="#115e59" text-anchor="middle">31.48</text>
+<text x="852.5" y="341" font-size="10.2" fill="#374151" text-anchor="middle">Spiral 64+2</text>
+<text x="737.5" y="363" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle">Paired 3-Seed Δ = -0.0332 ± 0.0048 nats (&gt;10σ)</text>
+</svg>

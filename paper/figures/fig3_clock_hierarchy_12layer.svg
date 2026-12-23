@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 360" width="920" height="360" style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">
+<text x="65" y="28" font-size="13.5" font-weight="700" fill="#111827">A. Unsupervised Clock Rate mean(g) Across 12 Layers</text>
+<rect x="65" y="55" width="380" height="240" fill="#fafafa" stroke="#d1d5db"/>
+<line x1="65" y1="273.2" x2="445" y2="273.2" stroke="#e5e7eb"/>
+<text x="58" y="277.2" font-size="10.5" fill="#4b5563" text-anchor="end">0.15</text>
+<line x1="65" y1="229.5" x2="445" y2="229.5" stroke="#e5e7eb"/>
+<text x="58" y="233.5" font-size="10.5" fill="#4b5563" text-anchor="end">0.25</text>
+<line x1="65" y1="185.9" x2="445" y2="185.9" stroke="#e5e7eb"/>
+<text x="58" y="189.9" font-size="10.5" fill="#4b5563" text-anchor="end">0.35</text>
+<line x1="65" y1="142.3" x2="445" y2="142.3" stroke="#e5e7eb"/>
+<text x="58" y="146.3" font-size="10.5" fill="#4b5563" text-anchor="end">0.45</text>
+<line x1="65" y1="98.6" x2="445" y2="98.6" stroke="#e5e7eb"/>
+<text x="58" y="102.6" font-size="10.5" fill="#4b5563" text-anchor="end">0.55</text>
+<text x="83.0" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L0</text>
+<text x="114.3" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L1</text>
+<text x="145.5" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L2</text>
+<text x="176.8" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L3</text>
+<text x="208.1" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L4</text>
+<text x="239.4" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L5</text>
+<text x="270.6" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L6</text>
+<text x="301.9" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L7</text>
+<text x="333.2" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L8</text>
+<text x="364.5" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L9</text>
+<text x="395.7" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L10</text>
+<text x="427.0" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L11</text>
+<polyline fill="none" stroke="#0f766e" stroke-width="2.6" points="83.0,84.0 114.3,133.2 145.5,147.4 176.8,180.2 208.1,192.0 239.4,228.8 270.6,242.3 301.9,256.7 333.2,244.9 364.5,253.0 395.7,262.3 427.0,232.8"/>
+<line x1="83.0" y1="78.9" x2="83.0" y2="89.1" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="83.0" cy="84.0" r="3.8" fill="#0f766e"/>
+<line x1="114.3" y1="111.0" x2="114.3" y2="155.4" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="114.3" cy="133.2" r="3.8" fill="#0f766e"/>
+<line x1="145.5" y1="134.3" x2="145.5" y2="160.5" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="145.5" cy="147.4" r="3.8" fill="#0f766e"/>
+<line x1="176.8" y1="158.1" x2="176.8" y2="202.3" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="176.8" cy="180.2" r="3.8" fill="#0f766e"/>
+<line x1="208.1" y1="183.4" x2="208.1" y2="200.7" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="208.1" cy="192.0" r="3.8" fill="#0f766e"/>
+<line x1="239.4" y1="216.4" x2="239.4" y2="241.1" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="239.4" cy="228.8" r="3.8" fill="#0f766e"/>
+<line x1="270.6" y1="222.8" x2="270.6" y2="261.8" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="270.6" cy="242.3" r="3.8" fill="#0f766e"/>
+<line x1="301.9" y1="232.7" x2="301.9" y2="280.7" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="301.9" cy="256.7" r="3.8" fill="#0f766e"/>
+<line x1="333.2" y1="233.8" x2="333.2" y2="256.1" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="333.2" cy="244.9" r="3.8" fill="#0f766e"/>
+<line x1="364.5" y1="232.9" x2="364.5" y2="273.1" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="364.5" cy="253.0" r="3.8" fill="#0f766e"/>
+<line x1="395.7" y1="253.1" x2="395.7" y2="271.5" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="395.7" cy="262.3" r="3.8" fill="#0f766e"/>
+<line x1="427.0" y1="221.4" x2="427.0" y2="244.2" stroke="#0f766e" stroke-width="1.4"/>
+<circle cx="427.0" cy="232.8" r="3.8" fill="#0f766e"/>
+<text x="255.0" y="335" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Transformer Layer Depth (3.6× Subword → Discourse Compression)</text>
+<text x="510" y="28" font-size="13.5" font-weight="700" fill="#111827">B. Clause / Punctuation Boundary Lift (g_boundary / g_span)</text>
+<rect x="510" y="55" width="380" height="240" fill="#fafafa" stroke="#d1d5db"/>
+<line x1="510" y1="280.9" x2="890" y2="280.9" stroke="#9ca3af" stroke-dasharray="4,3"/>
+<text x="503" y="284.9" font-size="10.5" fill="#4b5563" text-anchor="end">1.0×</text>
+<line x1="510" y1="224.4" x2="890" y2="224.4" stroke="#e5e7eb"/>
+<text x="503" y="228.4" font-size="10.5" fill="#4b5563" text-anchor="end">1.2×</text>
+<line x1="510" y1="167.9" x2="890" y2="167.9" stroke="#e5e7eb"/>
+<text x="503" y="171.9" font-size="10.5" fill="#4b5563" text-anchor="end">1.4×</text>
+<line x1="510" y1="111.5" x2="890" y2="111.5" stroke="#e5e7eb"/>
+<text x="503" y="115.5" font-size="10.5" fill="#4b5563" text-anchor="end">1.6×</text>
+<text x="528.0" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L0</text>
+<text x="559.3" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L1</text>
+<text x="590.5" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L2</text>
+<text x="621.8" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L3</text>
+<text x="653.1" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L4</text>
+<text x="684.4" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L5</text>
+<text x="715.6" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L6</text>
+<text x="746.9" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L7</text>
+<text x="778.2" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L8</text>
+<text x="809.5" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L9</text>
+<text x="840.7" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L10</text>
+<text x="872.0" y="313" font-size="10.5" fill="#4b5563" text-anchor="middle">L11</text>
+<polyline fill="none" stroke="#b45309" stroke-width="2.6" points="528.0,259.2 559.3,245.3 590.5,199.8 621.8,175.0 653.1,176.2 684.4,154.5 715.6,132.9 746.9,158.4 778.2,154.9 809.5,182.4 840.7,169.3 872.0,205.8"/>
+<line x1="528.0" y1="254.4" x2="528.0" y2="264.1" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="528.0" cy="259.2" r="3.8" fill="#b45309"/>
+<line x1="559.3" y1="240.6" x2="559.3" y2="250.0" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="559.3" cy="245.3" r="3.8" fill="#b45309"/>
+<line x1="590.5" y1="185.5" x2="590.5" y2="214.1" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="590.5" cy="199.8" r="3.8" fill="#b45309"/>
+<line x1="621.8" y1="146.3" x2="621.8" y2="203.7" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="621.8" cy="175.0" r="3.8" fill="#b45309"/>
+<line x1="653.1" y1="148.2" x2="653.1" y2="204.2" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="653.1" cy="176.2" r="3.8" fill="#b45309"/>
+<line x1="684.4" y1="149.1" x2="684.4" y2="159.9" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="684.4" cy="154.5" r="3.8" fill="#b45309"/>
+<line x1="715.6" y1="75.0" x2="715.6" y2="190.8" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="715.6" cy="132.9" r="3.8" fill="#b45309"/>
+<line x1="746.9" y1="104.5" x2="746.9" y2="212.4" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="746.9" cy="158.4" r="3.8" fill="#b45309"/>
+<line x1="778.2" y1="135.9" x2="778.2" y2="173.8" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="778.2" cy="154.9" r="3.8" fill="#b45309"/>
+<line x1="809.5" y1="123.4" x2="809.5" y2="241.5" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="809.5" cy="182.4" r="3.8" fill="#b45309"/>
+<line x1="840.7" y1="136.6" x2="840.7" y2="202.0" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="840.7" cy="169.3" r="3.8" fill="#b45309"/>
+<line x1="872.0" y1="185.5" x2="872.0" y2="226.1" stroke="#b45309" stroke-width="1.4"/>
+<circle cx="872.0" cy="205.8" r="3.8" fill="#b45309"/>
+<text x="700.0" y="335" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Transformer Layer Depth (Peak 1.53×–1.73× Boundary Firing, 36/36 Healthy)</text>
+</svg>

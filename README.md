@@ -22,7 +22,13 @@
 
 ## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`9` Runs × `500M` Tokens = `4.5B` Tokens Total)
 
-Full pre-registration and results: [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md) · [`results/fineweb_124m_confirmatory_500m_3seed_62_2.md`](results/fineweb_124m_confirmatory_500m_3seed_62_2.md).
+Full pre-registration, manuscript, and results: [`PAPER.md`](PAPER.md) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
+
+![124M FineWeb-Edu Pretraining Loss & Held-Out Perplexity](paper/figures/fig1_fineweb_124m_loss.svg)
+
+![Zero-Shot Real-Prose Long-Context KV-Overwrite & Untouched Retention](paper/figures/fig2_long_context_kv_4096.svg)
+
+![Unsupervised 12-Layer Linguistic Clock Hierarchy & Boundary Lift](paper/figures/fig3_clock_hierarchy_12layer.svg)
 
 All arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model = 768`, `n_heads = 12`, `d_head = 64`, `T_train = 1024`, `bf16`, `torch.compile`), strictly parameter-matched to **`123.59M` parameters (`< 0.00035%` spread)** via `d_ff` adjustment (`2880` vs. `3072`) and trained for **`7,630` steps (`500M` `FineWeb-Edu` tokens/run)** on NVIDIA H100s:
 
