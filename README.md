@@ -20,7 +20,28 @@
 
 ---
 
-## 81-Model Synthetic Benchmark Summary (`9 Arms × 3 Benchmarks × 3 Seeds`)
+## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`500M` Tokens/Arm, `2.0B` Tokens Total)
+
+Full pre-registration and results: [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md).
+
+All 4 arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model = 768`, `n_heads = 12`, `d_head = 64`, `T_train = 1024`, `bf16`, `torch.compile`), strictly parameter-matched to **`123.59M` parameters (`< 0.00035%` spread)** via `d_ff` adjustment and trained for **`7,630` steps (`500M` `FineWeb-Edu` tokens/arm)** on NVIDIA H100s:
+
+| Metric (`123.59M` matched params, `500M` tok/arm) | `standard_rope` | `unary_gated_qk` | `flash_scalar_forget` (FoX) | **`v2_spiral_qkv`** |
+|---|---:|---:|---:|---:|
+| **Held-Out `FineWeb-Edu` Val Loss (nats)** | `3.4833` | `3.4847` | `3.5000` | **`3.4494` (`-0.0339`)** |
+| **Held-Out `FineWeb-Edu` Val Perplexity** | `32.57` | `32.61` | `33.12` | **`31.48` (`-3.35%`)** |
+| **KV-Overwrite `T=1024` (`1×` ID)** Prose Overwrite / Untouched | **`1.000` / `0.996`** | `0.984 / 0.961` | `0.938 / 0.996` | `0.992 / 0.984` |
+| **KV-Overwrite `T=2048` (`2×` OOD)** Prose Overwrite / Untouched | `0.231 / 0.480` | `0.781 / 0.660` | `0.633 / 0.734` | **`0.949 / 0.984`** |
+| **KV-Overwrite `T=2048` (`2×` OOD)** Boilerplate Overwrite / Untouched | `0.231 / 0.430` | `0.852 / 0.566` | `0.648 / 0.727` | **`0.961 / 0.988`** |
+| **KV-Overwrite `T=4096` (`4×` OOD)** Prose Overwrite / Untouched | `0.156 / 0.270` | `0.469 / 0.406` | `0.559 / 0.227` | **`0.812 / 0.953`** |
+| **KV-Overwrite `T=4096` (`4×` OOD)** Boilerplate Overwrite / Untouched | `0.113 / 0.270` | `0.469 / 0.184` | `0.543 / 0.172` | **`0.785 / 0.945`** |
+| **Stale-Memory Error (`T=2048` / `T=4096` Prose, lower is better)** | `0.668 / 0.449` | `0.148 / 0.363` | `0.297 / 0.250` | **`0.051 / 0.176`** |
+| **12-Layer Clock Hierarchy (`Gate B3`, peak boundary lift)** | — | `12/12` (`1.383×`) | `12/12` (`1.471×`) | **`12/12` (`1.486×`)** |
+| **Compiled H100 `bf16` Throughput (`tok/sec` @ `T=1024`)** | `496,879` (`1.00×`) | `454,107` (`0.91×`) | `415,695` (`0.84×`) | `372,977` (`0.75×`) |
+
+---
+
+## 2. 81-Model Synthetic Benchmark Summary (`9 Arms × 3 Benchmarks × 3 Seeds`)
 
 Full pre-registrations and results: [`PREREG.md`](PREREG.md) · [`PREREG_v2.md`](PREREG_v2.md) · [`SUMMARY.md`](SUMMARY.md) · [`SUMMARY_v2.md`](SUMMARY_v2.md) · [`results/all_9arms_tables.md`](results/all_9arms_tables.md).
 
@@ -51,6 +72,6 @@ python3 run_benchmarks.py --arms standard_rope scalar_forget state_gated_qkv v2_
 # Quick H100 verification smoke test (~$0.15, ~2 min)
 modal run modal_fineweb_124m.py --mode smoke --arms standard_rope,v2_spiral_qkv
 
-# Full 4-arm 124M FineWeb-Edu sweep across parallel H100s
-modal run modal_fineweb_124m.py --mode confirmatory
+# Full 4-arm 500M-token/arm (2.0B total) 124M FineWeb-Edu sweep across parallel H100s (~$6.40)
+modal run modal_fineweb_124m.py --mode confirmatory_500m --max-dollars 20.0
 ```

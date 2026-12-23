@@ -1,0 +1,400 @@
+{
+  "mode": "smoke",
+  "arms": [
+    "standard_rope",
+    "v2_spiral_qkv"
+  ],
+  "total_wall_sec": 133.78,
+  "estimated_total_usd": 0.203,
+  "runs": [
+    {
+      "arm": "standard_rope",
+      "seed": 0,
+      "params": 123587328,
+      "d_ff": 3072,
+      "completed_steps": 60,
+      "tokens_trained": 3932160,
+      "pretrain_sec": 33.21,
+      "total_wall_sec": 48.51,
+      "estimated_h100_usd": 0.058,
+      "loss_curve": [
+        9.2086,
+        7.9401,
+        7.6922,
+        7.4977,
+        7.412,
+        7.2053,
+        7.2075,
+        7.0907,
+        7.0859,
+        7.0286
+      ],
+      "lm_metrics": {
+        "val_loss_nats": 7.0843,
+        "val_ppl": 1193.139
+      },
+      "throughput": {
+        "tok_per_sec_T1024": 251262.6,
+        "tok_per_sec_T4096": 226626.3
+      },
+      "kv_long_context": {
+        "T1024_prose_overwritten_acc": 0.0898,
+        "T1024_prose_overwritten_stale_err": 0.1836,
+        "T1024_prose_untouched_acc": 0.0898,
+        "T1024_boilerplate_overwritten_acc": 0.0898,
+        "T1024_boilerplate_overwritten_stale_err": 0.2227,
+        "T1024_boilerplate_untouched_acc": 0.0742,
+        "T2048_prose_overwritten_acc": 0.082,
+        "T2048_prose_overwritten_stale_err": 0.2109,
+        "T2048_prose_untouched_acc": 0.0898,
+        "T2048_boilerplate_overwritten_acc": 0.0781,
+        "T2048_boilerplate_overwritten_stale_err": 0.25,
+        "T2048_boilerplate_untouched_acc": 0.0508,
+        "T4096_prose_overwritten_acc": 0.0781,
+        "T4096_prose_overwritten_stale_err": 0.3711,
+        "T4096_prose_untouched_acc": 0.0859,
+        "T4096_boilerplate_overwritten_acc": 0.082,
+        "T4096_boilerplate_overwritten_stale_err": 0.3242,
+        "T4096_boilerplate_untouched_acc": 0.1016
+      },
+      "clock_hierarchy": {
+        "has_learned_gate": false
+      }
+    },
+    {
+      "arm": "v2_spiral_qkv",
+      "seed": 0,
+      "params": 123587760,
+      "d_ff": 2880,
+      "completed_steps": 60,
+      "tokens_trained": 3932160,
+      "pretrain_sec": 88.28,
+      "total_wall_sec": 121.45,
+      "estimated_h100_usd": 0.145,
+      "loss_curve": [
+        9.2311,
+        7.8503,
+        7.5077,
+        7.3532,
+        7.253,
+        7.0425,
+        7.0186,
+        6.9116,
+        6.9077,
+        6.8459
+      ],
+      "lm_metrics": {
+        "val_loss_nats": 6.9145,
+        "val_ppl": 1006.79
+      },
+      "throughput": {
+        "tok_per_sec_T1024": 127918.4,
+        "tok_per_sec_T4096": 98440.8
+      },
+      "kv_long_context": {
+        "T1024_prose_overwritten_acc": 0.0898,
+        "T1024_prose_overwritten_stale_err": 0.1836,
+        "T1024_prose_untouched_acc": 0.0898,
+        "T1024_boilerplate_overwritten_acc": 0.0898,
+        "T1024_boilerplate_overwritten_stale_err": 0.2227,
+        "T1024_boilerplate_untouched_acc": 0.0742,
+        "T2048_prose_overwritten_acc": 0.082,
+        "T2048_prose_overwritten_stale_err": 0.2109,
+        "T2048_prose_untouched_acc": 0.0898,
+        "T2048_boilerplate_overwritten_acc": 0.0781,
+        "T2048_boilerplate_overwritten_stale_err": 0.25,
+        "T2048_boilerplate_untouched_acc": 0.0508,
+        "T4096_prose_overwritten_acc": 0.0781,
+        "T4096_prose_overwritten_stale_err": 0.3711,
+        "T4096_prose_untouched_acc": 0.0859,
+        "T4096_boilerplate_overwritten_acc": 0.0859,
+        "T4096_boilerplate_overwritten_stale_err": 0.3438,
+        "T4096_boilerplate_untouched_acc": 0.1094
+      },
+      "clock_hierarchy": {
+        "has_learned_gate": true,
+        "n_layers": 12,
+        "non_degenerate_layers": 12,
+        "gate_b3_pass": true,
+        "layers": [
+          {
+            "layer": 0,
+            "mean_g": 0.5363,
+            "within_seq_std_g": 0.1294,
+            "head_mean_g": [
+              0.5484,
+              0.538,
+              0.5721,
+              0.5729,
+              0.5498,
+              0.5815,
+              0.5117,
+              0.4163,
+              0.5212,
+              0.4643,
+              0.5798,
+              0.579
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.5325,
+            "mean_g_inside_span": 0.5367,
+            "boundary_ratio": 0.992
+          },
+          {
+            "layer": 1,
+            "mean_g": 0.4756,
+            "within_seq_std_g": 0.2709,
+            "head_mean_g": [
+              0.4982,
+              0.4805,
+              0.3171,
+              0.4738,
+              0.3793,
+              0.5246,
+              0.538,
+              0.4776,
+              0.4889,
+              0.5261,
+              0.5227,
+              0.48
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.5183,
+            "mean_g_inside_span": 0.4706,
+            "boundary_ratio": 1.101
+          },
+          {
+            "layer": 2,
+            "mean_g": 0.4453,
+            "within_seq_std_g": 0.2703,
+            "head_mean_g": [
+              0.4947,
+              0.4131,
+              0.3032,
+              0.4409,
+              0.4548,
+              0.4431,
+              0.3843,
+              0.5084,
+              0.498,
+              0.5358,
+              0.4161,
+              0.4515
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.491,
+            "mean_g_inside_span": 0.44,
+            "boundary_ratio": 1.116
+          },
+          {
+            "layer": 3,
+            "mean_g": 0.4416,
+            "within_seq_std_g": 0.2844,
+            "head_mean_g": [
+              0.4047,
+              0.4553,
+              0.491,
+              0.4923,
+              0.3952,
+              0.4769,
+              0.4446,
+              0.4979,
+              0.4074,
+              0.3086,
+              0.4835,
+              0.4423
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4813,
+            "mean_g_inside_span": 0.4371,
+            "boundary_ratio": 1.101
+          },
+          {
+            "layer": 4,
+            "mean_g": 0.4248,
+            "within_seq_std_g": 0.2793,
+            "head_mean_g": [
+              0.3654,
+              0.4655,
+              0.3952,
+              0.473,
+              0.4037,
+              0.4789,
+              0.4473,
+              0.4892,
+              0.4912,
+              0.5115,
+              0.3141,
+              0.2629
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4328,
+            "mean_g_inside_span": 0.4239,
+            "boundary_ratio": 1.021
+          },
+          {
+            "layer": 5,
+            "mean_g": 0.4362,
+            "within_seq_std_g": 0.2791,
+            "head_mean_g": [
+              0.4089,
+              0.4445,
+              0.4814,
+              0.4403,
+              0.4694,
+              0.3775,
+              0.463,
+              0.5006,
+              0.4178,
+              0.4546,
+              0.3079,
+              0.4681
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4521,
+            "mean_g_inside_span": 0.4343,
+            "boundary_ratio": 1.041
+          },
+          {
+            "layer": 6,
+            "mean_g": 0.4085,
+            "within_seq_std_g": 0.2774,
+            "head_mean_g": [
+              0.4776,
+              0.4645,
+              0.4242,
+              0.2389,
+              0.4701,
+              0.364,
+              0.4693,
+              0.5074,
+              0.4871,
+              0.3838,
+              0.2563,
+              0.3592
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4505,
+            "mean_g_inside_span": 0.4037,
+            "boundary_ratio": 1.116
+          },
+          {
+            "layer": 7,
+            "mean_g": 0.4226,
+            "within_seq_std_g": 0.2809,
+            "head_mean_g": [
+              0.4314,
+              0.4517,
+              0.4285,
+              0.3301,
+              0.4789,
+              0.4023,
+              0.4407,
+              0.4217,
+              0.3459,
+              0.5047,
+              0.422,
+              0.4132
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4489,
+            "mean_g_inside_span": 0.4195,
+            "boundary_ratio": 1.07
+          },
+          {
+            "layer": 8,
+            "mean_g": 0.4089,
+            "within_seq_std_g": 0.2767,
+            "head_mean_g": [
+              0.4289,
+              0.4018,
+              0.3578,
+              0.4602,
+              0.476,
+              0.5101,
+              0.3199,
+              0.4884,
+              0.4215,
+              0.4173,
+              0.1782,
+              0.4462
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4589,
+            "mean_g_inside_span": 0.4031,
+            "boundary_ratio": 1.139
+          },
+          {
+            "layer": 9,
+            "mean_g": 0.3873,
+            "within_seq_std_g": 0.2795,
+            "head_mean_g": [
+              0.4076,
+              0.4494,
+              0.5047,
+              0.4552,
+              0.3968,
+              0.3756,
+              0.4308,
+              0.3765,
+              0.4178,
+              0.3804,
+              0.3008,
+              0.1517
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.432,
+            "mean_g_inside_span": 0.3821,
+            "boundary_ratio": 1.131
+          },
+          {
+            "layer": 10,
+            "mean_g": 0.3722,
+            "within_seq_std_g": 0.2736,
+            "head_mean_g": [
+              0.2517,
+              0.43,
+              0.4581,
+              0.4207,
+              0.3244,
+              0.4189,
+              0.198,
+              0.4493,
+              0.324,
+              0.4483,
+              0.2714,
+              0.4717
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4314,
+            "mean_g_inside_span": 0.3653,
+            "boundary_ratio": 1.181
+          },
+          {
+            "layer": 11,
+            "mean_g": 0.3793,
+            "within_seq_std_g": 0.2728,
+            "head_mean_g": [
+              0.514,
+              0.4249,
+              0.4468,
+              0.4732,
+              0.4029,
+              0.4318,
+              0.263,
+              0.4065,
+              0.2762,
+              0.3463,
+              0.3887,
+              0.1773
+            ],
+            "status": "healthy_odometer",
+            "mean_g_at_boundary": 0.4135,
+            "mean_g_inside_span": 0.3753,
+            "boundary_ratio": 1.102
+          }
+        ]
+      }
+    }
+  ]
+}

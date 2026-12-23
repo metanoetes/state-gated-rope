@@ -216,9 +216,12 @@ if HAS_TRITON:
             t = T - 1 - rev_t
             # S_t = g * S_{t-1} + (1 - g) * u_t
             # Note: s_prev[:, :, t+1, :] holds S_t for t < T-1!
-            if t < T - 1:
-                ds_next = tl.load(DSPREV_ptr + base + (t + 1) * stride_ut, mask=mask_d, other=0.0).to(tl.float32)
-                adj = adj + ds_next
+            ds_next = tl.load(
+                DSPREV_ptr + base + (t + 1) * stride_ut,
+                mask=mask_d & (t < T - 1),
+                other=0.0,
+            ).to(tl.float32)
+            adj = adj + ds_next
 
             u_t = tl.load(U_ptr + base + t * stride_ut, mask=mask_d, other=0.0).to(tl.float32)
             s_prev_t = tl.load(SPREV_ptr + base + t * stride_ut, mask=mask_d, other=0.0).to(tl.float32)

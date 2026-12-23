@@ -311,8 +311,11 @@ def train_and_evaluate_bpe_arm(
         boundary_mask=torch.from_numpy(b_mask_np).to(device),
     )
 
-    # 3. Throughput benchmark (Gate B4)
-    tps_train_len = benchmark_throughput_tok_per_sec(
+    # 3. Throughput benchmark (Gate B4: compiled training speed at T=seq_len + eager/Triton long-context T=4096)
+    tps_train_compiled = benchmark_throughput_tok_per_sec(
+        model_for_train, seq_len=seq_len, batch_size=micro_batch_size, device=device, use_bf16=use_bf16
+    )
+    tps_train_eager = benchmark_throughput_tok_per_sec(
         raw_model, seq_len=seq_len, batch_size=max(2, micro_batch_size // 2), device=device, use_bf16=use_bf16
     )
     long_T = max(eval_seq_lengths)
@@ -325,12 +328,13 @@ def train_and_evaluate_bpe_arm(
     )
 
     # 4. Identical short mixed probe so every arm learns the natural-prose KV prompt format (Gate B2)
+    short_probe_cutoff = int(0.375 * probe_steps)
     for p_step in range(1, probe_steps + 1):
         for pg in opt.param_groups:
             pg["lr"] = 2e-4
         opt.zero_grad(set_to_none=True)
 
-        # 50% pure LM batch + 50% real-prose KV-overwrite batch at T <= seq_len
+        # 50% pure LM batch + 50% real-prose KV-overwrite batch at T <= seq_len (all T > seq_len remain strictly OOD)
         starts = rng.integers(0, max_start, size=max(1, micro_batch_size // 2))
         x_lm = torch.from_numpy(np.stack([train_tokens[s : s + seq_len] for s in starts]).astype(np.int64)).to(device)
         y_lm = torch.from_numpy(np.stack([train_tokens[s + 1 : s + 1 + seq_len] for s in starts]).astype(np.int64)).to(
@@ -339,6 +343,10 @@ def train_and_evaluate_bpe_arm(
 
         f_mode = "prose" if (p_step % 2 == 1) else "boilerplate"
         q_split = "overwritten" if (p_step % 3 != 0) else "untouched"
+        if p_step <= short_probe_cutoff and seq_len >= 256:
+            p_seq_len, p_updates = 256, 4
+        else:
+            p_seq_len, p_updates = seq_len, 10
         x_kv, y_kv, _ = build_bpe_kv_overwrite_batch(
             filler_tokens=train_tokens,
             key_tokens=cue_bundle["keys"],
@@ -347,9 +355,9 @@ def train_and_evaluate_bpe_arm(
             cue_assign=cue_bundle["assign"],
             cue_query=cue_bundle["query"],
             batch_size=max(1, micro_batch_size // 2),
-            target_seq_len=seq_len,
+            target_seq_len=p_seq_len,
             n_keys=8,
-            n_updates=10,
+            n_updates=p_updates,
             filler_mode=f_mode,
             query_split=q_split,
             rng=rng,
@@ -364,6 +372,12 @@ def train_and_evaluate_bpe_arm(
         total_probe_loss.backward()
         torch.nn.utils.clip_grad_norm_(raw_model.parameters(), 1.0)
         opt.step()
+        if p_step % max(1, probe_steps // 4) == 0 or p_step == probe_steps:
+            print(
+                f"[{arm}] probe {p_step}/{probe_steps} (T={p_seq_len}) "
+                f"loss_kv={float(loss_kv.item()):.4f} loss_lm={float(loss_lm.item()):.4f}",
+                flush=True,
+            )
 
     kv_metrics = evaluate_bpe_long_context_kv(
         raw_model,
@@ -391,7 +405,8 @@ def train_and_evaluate_bpe_arm(
         "loss_curve": loss_log,
         "lm_metrics": lm_metrics,
         "throughput": {
-            f"tok_per_sec_T{seq_len}": tps_train_len,
+            f"tok_per_sec_T{seq_len}": tps_train_compiled,
+            f"eager_tok_per_sec_T{seq_len}": tps_train_eager,
             f"tok_per_sec_T{long_T}": tps_long_len,
         },
         "kv_long_context": kv_metrics,
@@ -410,13 +425,16 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
 
     lines.append("## 1. Language Modeling Perplexity & Throughput\n")
     t_keys = list(runs[0]["throughput"].keys())
-    lines.append(f"| Arm | Params | d_ff | Val Loss (nats) | Val PPL | {t_keys[0]} | {t_keys[1]} |")
-    lines.append("|---|---:|---:|---:|---:|---:|---:|")
+    t_hdr = " | ".join(t_keys)
+    t_align = "|".join(["---:"] * len(t_keys))
+    lines.append(f"| Arm | Params | d_ff | Val Loss (nats) | Val PPL | {t_hdr} |")
+    lines.append(f"|---|---:|---:|---:|---:|{t_align}|")
     for r in runs:
+        t_vals = " | ".join(f"{r['throughput'][k]:,.0f}" for k in t_keys)
         lines.append(
             f"| `{r['arm']}` | {r['params']:,d} | {r['d_ff']} | "
             f"{r['lm_metrics']['val_loss_nats']:.4f} | {r['lm_metrics']['val_ppl']:.2f} | "
-            f"{r['throughput'][t_keys[0]]:,.0f} | {r['throughput'][t_keys[1]]:,.0f} |"
+            f"{t_vals} |"
         )
     lines.append("")
 
@@ -428,6 +446,16 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
         vals = " | ".join(f"{r['kv_long_context'][k]:.3f}" for k in kv_keys)
         lines.append(f"| `{r['arm']}` | {vals} |")
     lines.append("")
+
+    stale_keys = [k for k in runs[0]["kv_long_context"].keys() if k.endswith("_stale_err")]
+    if stale_keys:
+        lines.append("### Overwritten-Key Stale-Memory Error Rate (Lower is Better)\n")
+        lines.append("| Arm | " + " | ".join(stale_keys) + " |")
+        lines.append("|---|" + "|".join(["---:"] * len(stale_keys)) + "|")
+        for r in runs:
+            vals = " | ".join(f"{r['kv_long_context'][k]:.3f}" for k in stale_keys)
+            lines.append(f"| `{r['arm']}` | {vals} |")
+        lines.append("")
 
     lines.append("## 3. 12-Layer Clock Odometer Diagnostics\n")
     for r in runs:
@@ -472,7 +500,7 @@ if HAS_MODAL:
         .add_local_python_source("bpe_124m")
     )
 
-    @app.function(image=image, cpu=4.0, memory=16384, volumes={"/cache": data_vol}, timeout=3600)
+    @app.function(image=image, cpu=8.0, memory=16384, volumes={"/cache": data_vol}, timeout=3600)
     def prepare_fineweb_bpe_shards(train_target_tokens: int = 220_000_000, val_target_tokens: int = 4_000_000) -> Dict[str, Any]:
         """Stream and tokenize FineWeb-Edu on cheap CPU once; cache uint16 shards to Modal Volume."""
         import tiktoken
@@ -487,13 +515,49 @@ if HAS_MODAL:
         enc = tiktoken.get_encoding("gpt2")
 
         # Build single-token keys & values for unambiguous 1-token BPE KV-overwrite accuracy
-        candidate_keys = [" alpha", " beta", " gamma", " delta", " omega", " sigma", " theta", " kappa",
-                          " zeta", " lambda", " phoenix", " atlas", " orion", " titan", " nexus", " quartz"]
-        candidate_vals = [" Paris", " Tokyo", " Rome", " Cairo", " Lima", " Oslo", " Seoul", " Bern",
-                          " Dublin", " Madrid", " Lisbon", " Vienna", " Prague", " Athens", " Warsaw", " Zurich"]
-        single_keys = [enc.encode_ordinary(w)[0] for w in candidate_keys if len(enc.encode_ordinary(w)) == 1]
-        single_vals = [enc.encode_ordinary(w)[0] for w in candidate_vals if len(enc.encode_ordinary(w)) == 1]
-        assert len(single_keys) >= 10 and len(single_vals) >= 10
+        candidate_keys = [
+            " alpha", " beta", " gamma", " delta", " sigma", " omega",
+            " north", " south", " east", " west", " central", " prime",
+            " core", " node", " port", " link", " gate", " wave",
+            " beam", " host", " root", " peak", " base", " axis",
+            " mode", " field", " zone", " track", " frame", " pulse",
+        ]
+        candidate_vals = [
+            " Paris", " London", " Rome", " Tokyo", " Boston", " Chicago",
+            " Texas", " Berlin", " Madrid", " Dublin", " Oxford", " York",
+            " Milan", " Miami", " Denver", " Austin", " Seattle", " Dallas",
+            " India", " China", " Japan", " France", " Spain", " Egypt",
+            " Canada", " Brazil", " Mexico", " Sweden", " Norway", " Poland",
+        ]
+        used_ids = set()
+        single_keys: List[int] = []
+        for w in candidate_keys:
+            ids = enc.encode_ordinary(w)
+            if len(ids) == 1 and ids[0] not in used_ids:
+                single_keys.append(ids[0])
+                used_ids.add(ids[0])
+        single_vals: List[int] = []
+        for w in candidate_vals:
+            ids = enc.encode_ordinary(w)
+            if len(ids) == 1 and ids[0] not in used_ids:
+                single_vals.append(ids[0])
+                used_ids.add(ids[0])
+        # Deterministic fallback if tokenizer vocabulary ever yields <12 items
+        if len(single_keys) < 12 or len(single_vals) < 12:
+            for tid in range(1000, 20000):
+                if tid in used_ids:
+                    continue
+                s = enc.decode([tid])
+                if s.startswith(" ") and s[1:].isalpha() and len(s) >= 5:
+                    if len(single_keys) < 12 and s[1:].islower():
+                        single_keys.append(tid)
+                        used_ids.add(tid)
+                    elif len(single_vals) < 12 and s[1].isupper() and s[2:].islower():
+                        single_vals.append(tid)
+                        used_ids.add(tid)
+                if len(single_keys) >= 12 and len(single_vals) >= 12:
+                    break
+        assert len(single_keys) >= 12 and len(single_vals) >= 12
 
         cues = {
             "keys": single_keys[:12],
@@ -519,19 +583,39 @@ if HAS_MODAL:
 
         def fill_shard(out_file: Path, n_target: int, doc_iter) -> int:
             written = 0
+            next_report = 50_000_000
             buf: List[int] = []
+            text_batch: List[str] = []
+            t_shard = time.time()
             with open(out_file, "wb") as f:
                 for row in doc_iter:
-                    toks = enc.encode_ordinary(row["text"])
-                    toks.append(eot)
-                    buf.extend(toks)
-                    if len(buf) >= 1_000_000:
-                        arr = np.asarray(buf, dtype=np.uint16)
-                        f.write(arr.tobytes())
-                        written += len(arr)
-                        buf.clear()
-                        if written >= n_target:
-                            break
+                    text_batch.append(row["text"])
+                    if len(text_batch) >= 256:
+                        encoded_batch = enc.encode_ordinary_batch(text_batch, num_threads=8)
+                        text_batch.clear()
+                        for toks in encoded_batch:
+                            toks.append(eot)
+                            buf.extend(toks)
+                        if len(buf) >= 2_000_000:
+                            take = min(len(buf), n_target - written)
+                            arr = np.asarray(buf[:take], dtype=np.uint16)
+                            f.write(arr.tobytes())
+                            written += len(arr)
+                            buf.clear()
+                            if written >= next_report:
+                                print(
+                                    f"      [shard {out_file.name}] {written/1e6:.1f}M / {n_target/1e6:.1f}M tokens "
+                                    f"({time.time()-t_shard:.1f}s)",
+                                    flush=True,
+                                )
+                                next_report += 50_000_000
+                            if written >= n_target:
+                                break
+                if text_batch and written < n_target:
+                    for toks in enc.encode_ordinary_batch(text_batch, num_threads=8):
+                        toks.append(eot)
+                        buf.extend(toks)
+                    text_batch.clear()
                 if buf and written < n_target:
                     arr = np.asarray(buf[: n_target - written], dtype=np.uint16)
                     f.write(arr.tobytes())
@@ -602,6 +686,8 @@ if HAS_MODAL:
         max_dollars: float = 24.0,
         seed: int = 0,
         parallel: bool = True,
+        steps_override: int = 0,
+        probe_steps_override: int = 0,
     ) -> None:
         arm_list = [a.strip() for a in arms.split(",") if a.strip()]
         if mode == "smoke":
@@ -611,13 +697,19 @@ if HAS_MODAL:
             steps, probe_steps = 400, 80
             train_toks, val_toks = 35_000_000, 2_000_000
         elif mode == "confirmatory":
-            steps, probe_steps = 3200, 200
+            steps, probe_steps = 3200, 320
             train_toks, val_toks = 220_000_000, 4_000_000
         elif mode == "confirmatory_500m":
-            steps, probe_steps = 7630, 250
+            steps, probe_steps = 7630, 400
             train_toks, val_toks = 505_000_000, 5_000_000
         else:
             raise ValueError(f"mode must be 'smoke', 'pilot', 'confirmatory', or 'confirmatory_500m', got {mode!r}")
+
+        if steps_override > 0:
+            steps = steps_override
+            train_toks = max(train_toks, steps * 65536 + 15_000_000)
+        if probe_steps_override > 0:
+            probe_steps = probe_steps_override
 
         max_total_gpu_sec = max_dollars / H100_RATE_PER_SEC
         per_arm_cap_sec = max_total_gpu_sec / max(1, len(arm_list))
