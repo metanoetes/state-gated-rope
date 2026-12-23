@@ -1551,7 +1551,7 @@ def flash_spiral_sdpa_aligned(
     scale_fix = math.sqrt(D_aug / D)
     s = D_aug ** 0.25  # s^2 / sqrt(D_aug) == 1.0
 
-    # Clamp max exponent shift in bf16 so lam * C_m * s never overflows bf16 max (65504)
+    # Legacy single-channel clamp used in v2_spiral_qkv / flash_scalar_forget (superseded by unclamped Dekker 60+4)
     lam_c = (lambdas_f32.view(1, H, 1, 1) * cum_clock_f32.unsqueeze(-1) * s).clamp(max=8000.0)
     lam_c_dt = lam_c.to(q_rot.dtype)
     ones_dt = torch.full_like(lam_c_dt, s)
@@ -1661,7 +1661,8 @@ class FastEMANoveltyGate(nn.Module):
 
         if prev_state is None:
             scan_in = u_f.to(torch.bfloat16) if use_bf16_tc else u_f
-            s_prev, last_state = fast_ema_prev_scan(scan_in, gammas, fast_bf16_intra=use_bf16_tc)
+            s_prev, last_state_raw = fast_ema_prev_scan(scan_in, gammas, fast_bf16_intra=use_bf16_tc)
+            last_state = last_state_raw.float()
         elif T == 1:
             g_step = gammas.view(1, H, 1)
             cur = prev_state.float()
@@ -2001,22 +2002,29 @@ class ScaleAttentionArm(nn.Module):
             q = qkv[:, :, 0].transpose(1, 2)
             k = qkv[:, :, 1].transpose(1, 2)
             v = qkv[:, :, 2].transpose(1, 2)
-            eff_freq, mscale = self._scaled_standard_inv_freq(end_pos)
-            if HAS_TRITON and x.is_cuda:
-                pos_clock = (
-                    torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32)
-                    .view(1, 1, T)
-                    .expand(B, self.n_heads, T)
-                    .contiguous()
-                )
-                q_rot = _clock_rotary_fwd_op(q, pos_clock, eff_freq, 1.0, float(mscale))
-                k_rot = _clock_rotary_fwd_op(k, pos_clock, eff_freq, 1.0, float(mscale))
-            else:
-                pos = torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
-                angles = pos * eff_freq.view(1, 1, 1, -1)
+            if self.rope_scaling_mode in ("true_dynamic_ntk", "true_dynamic_yarn"):
+                angles, mscale_t = self._dynamic_standard_angles_and_mscale(start_pos, end_pos, x.device)
                 cos, sin = torch.cos(angles), torch.sin(angles)
-                q_rot = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype), scale=mscale)
-                k_rot = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype), scale=mscale)
+                ms = mscale_t.to(q.dtype)
+                q_rot = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype)) * ms
+                k_rot = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype)) * ms
+            else:
+                eff_freq, mscale = self._scaled_standard_inv_freq(end_pos)
+                if HAS_TRITON and x.is_cuda:
+                    pos_clock = (
+                        torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32)
+                        .view(1, 1, T)
+                        .expand(B, self.n_heads, T)
+                        .contiguous()
+                    )
+                    q_rot = _clock_rotary_fwd_op(q, pos_clock, eff_freq, 1.0, float(mscale))
+                    k_rot = _clock_rotary_fwd_op(k, pos_clock, eff_freq, 1.0, float(mscale))
+                else:
+                    pos = torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
+                    angles = pos * eff_freq.view(1, 1, 1, -1)
+                    cos, sin = torch.cos(angles), torch.sin(angles)
+                    q_rot = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype), scale=mscale)
+                    k_rot = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype), scale=mscale)
             k_cache[:, :, start_pos:end_pos, :] = k_rot
             v_cache[:, :, start_pos:end_pos, :] = v
             if start_pos == 0 and T > 1:
@@ -2121,7 +2129,7 @@ class ScaleAttentionArm(nn.Module):
             else:
                 eff_freq, mscale = self._scaled_standard_inv_freq(T)
                 pos = torch.arange(T, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
-                angles = pos * eff_freq.view(1, 1, T if pos.shape[2] == T else 1, -1) if False else pos * eff_freq.view(1, 1, 1, -1)
+                angles = pos * eff_freq.view(1, 1, 1, -1)
                 cos, sin = torch.cos(angles), torch.sin(angles)
                 q = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype), scale=mscale)
                 k = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype), scale=mscale)
@@ -2158,21 +2166,16 @@ class ScaleAttentionArm(nn.Module):
             g, _, _ = gate_mod(x)  # fp32
             clock = torch.cumsum(g, dim=-1)  # fp32
             v_rot = fused_clock_rotary(v, clock, self.inv_freq, sign=-1.0)
-
-            if self.arm == "v2_spiral_62_2":
+            q_rot = fused_clock_rotary(q, clock, self.inv_freq, sign=1.0)
+            k_rot = fused_clock_rotary(k, clock, self.inv_freq, sign=1.0)
+            if self.arm == "state_gated_qkv":
+                attn_out = F.scaled_dot_product_attention(q_rot, k_rot, v_rot, is_causal=True)
+            elif self.arm == "v2_spiral_flex":
                 lambdas = F.softplus(self.spiral_eta.float())
-                attn_out = flash_spiral_sdpa_in_place_64_fused(q, k, v_rot, self.inv_freq, clock, lambdas)
+                attn_out = flex_spiral_sdpa_64(q_rot, k_rot, v_rot, clock, lambdas)
             else:
-                q_rot = fused_clock_rotary(q, clock, self.inv_freq, sign=1.0)
-                k_rot = fused_clock_rotary(k, clock, self.inv_freq, sign=1.0)
-                if self.arm == "state_gated_qkv":
-                    attn_out = F.scaled_dot_product_attention(q_rot, k_rot, v_rot, is_causal=True)
-                elif self.arm == "v2_spiral_flex":
-                    lambdas = F.softplus(self.spiral_eta.float())
-                    attn_out = flex_spiral_sdpa_64(q_rot, k_rot, v_rot, clock, lambdas)
-                else:
-                    lambdas = F.softplus(self.spiral_eta.float())
-                    attn_out = flash_spiral_sdpa_aligned(q_rot, k_rot, v_rot, clock, lambdas)
+                lambdas = F.softplus(self.spiral_eta.float())
+                attn_out = flash_spiral_sdpa_aligned(q_rot, k_rot, v_rot, clock, lambdas)
             attn_out = fused_clock_rotary(attn_out, clock, self.inv_freq, sign=1.0)
 
             if diag is not None:

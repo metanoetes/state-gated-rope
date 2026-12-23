@@ -2,7 +2,7 @@
 
 \bibitem{dao2023flashattention2}
 Tri Dao.
-\newblock Flashattention-2: Faster attention with better parallelism and work
+\newblock {FlashAttention-2}: Faster attention with better parallelism and work
   partitioning.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
@@ -22,7 +22,7 @@ Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
   Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica.
 \newblock Efficient memory management for large language model serving with
-  pagedattention.
+  {PagedAttention}.
 \newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
   2023.
 
@@ -55,7 +55,7 @@ Denis Paperno, Germ{\'a}n Kruszewski, Angeliki Lazaridou, Ngoc~Quan Pham,
 
 \bibitem{peng2023yarn}
 Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole.
-\newblock Yarn: Efficient context window extension of large language models.
+\newblock {YaRN}: Efficient context window extension of large language models.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
 
@@ -69,14 +69,14 @@ Ofir Press, Noah~A. Smith, and Mike Lewis.
 \bibitem{shah2024flashattention3}
 Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri
   Dao.
-\newblock Flashattention-3: Fast and accurate attention with asynchrony and
+\newblock {FlashAttention-3}: Fast and accurate attention with asynchrony and
   low-precision.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
 
 \bibitem{su2024roformer}
 Jianlin Su, Murtadha Ahmed, Yu~Lu, Shengfeng Pan, Wen Bo, and Yunfeng Liu.
-\newblock Roformer: Enhanced transformer with rotary position embedding.
+\newblock {RoFormer}: Enhanced transformer with rotary position embedding.
 \newblock {\em Neurocomputing}, 568:127063, 2024.
 
 \bibitem{sun2023xpos}
@@ -88,7 +88,7 @@ Yutao Sun, Li~Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim,
 \bibitem{yang2025path}
 Songlin Yang, Yikang Shen, Kaiyue Wen, Shawn Tan, Mayank Mishra, Liliang Ren,
   Rameswar Panda, and Yoon Kim.
-\newblock Path attention: Position encoding via accumulating householder
+\newblock {PaTH} attention: Position encoding via accumulating {Householder}
   transformations.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2025.

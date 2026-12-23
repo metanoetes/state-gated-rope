@@ -83,9 +83,7 @@ def _get_chunk_ema_grids(chunk_size: int, device: torch.device) -> Tuple[torch.T
     if key not in _EMA_CHUNK_CACHE:
         idx = torch.arange(chunk_size, device=device, dtype=torch.float32)
         diff = idx.unsqueeze(1) - idx.unsqueeze(0)  # (C, C): i - j
-        strict_lower = diff > 0
         end_offset = (chunk_size - 1.0) - idx  # (C,)
-        _EMA_CHUNK_CACHE[key] = (idx, diff, strict_lower * 1.0 + end_offset * 0.0)  # cache idx & diff
         _EMA_CHUNK_CACHE[key] = (idx, diff, end_offset)
     return _EMA_CHUNK_CACHE[key]
 
@@ -1252,8 +1250,9 @@ class HelicalStateGatedGQA(nn.Module):
         inv_freq = 1.0 / (rope_base ** (torch.arange(0, 128, 2, dtype=torch.float32) / 128.0))
         self.register_buffer("inv_freq", inv_freq, persistent=False)
 
-        # Multi-timescale EMA decay init across KV groups: fast lexical -> slow discourse
-        init_gammas = torch.linspace(0.30, max_gamma * 0.94, steps=n_kv_heads) if n_kv_heads > 1 else torch.tensor([0.70])
+        # Multi-timescale EMA decay init across KV groups: slow discourse retrieval (hk=0: high gamma, low eps, low lam)
+        # -> fast lexical/syntactic ruler (hk=H_kv-1: low gamma, higher eps, steeper local lam)
+        init_gammas = torch.linspace(max_gamma * 0.94, 0.30, steps=n_kv_heads) if n_kv_heads > 1 else torch.tensor([0.70])
         g_scaled = (init_gammas / max_gamma).clamp(1e-3, 1.0 - 1e-3)
         self.gamma_logit = nn.Parameter(torch.log(g_scaled / (1.0 - g_scaled)))
 
@@ -1291,18 +1290,22 @@ class HelicalStateGatedGQA(nn.Module):
         u_f = F.normalize(u.float(), p=2.0, dim=-1, eps=1e-8)
         gammas = self.get_gammas()
 
+        use_tc = u_raw.is_cuda and (u_raw.dtype == torch.bfloat16 or torch.is_autocast_enabled())
         if prev_state is None:
-            use_tc = u_raw.is_cuda and (u_raw.dtype == torch.bfloat16 or torch.is_autocast_enabled())
             s_prev, last_state = chunked_gqa_ema_prev_scan(u_f, gammas, use_bf16_tc=use_tc)
-        else:
+        elif T == 1:
             g_step = gammas.view(1, Hk, 1)
             cur = prev_state.float()
-            sp_list = []
-            for t in range(T):
-                sp_list.append(cur)
-                cur = g_step * cur + (1.0 - g_step) * u_f[:, :, t, :]
-            s_prev = torch.stack(sp_list, dim=2)
-            last_state = cur
+            s_prev = cur.unsqueeze(2)
+            last_state = g_step * cur + (1.0 - g_step) * u_f[:, :, 0, :]
+        else:
+            # Exact linear superposition: S_{t-1}(u; S_init) = S_{t-1}(u; 0) + gamma^t * S_init (zero Python loops)
+            s_zero, last_zero = chunked_gqa_ema_prev_scan(u_f, gammas, use_bf16_tc=use_tc)
+            t_idx = torch.arange(T, device=u_raw.device, dtype=torch.float32).view(1, 1, T, 1)
+            log_g = torch.log(gammas.clamp(1e-7, 1.0 - 1e-7)).view(1, Hk, 1, 1)
+            init_f = prev_state.float()
+            s_prev = s_zero + torch.exp(log_g * t_idx) * init_f.unsqueeze(2)
+            last_state = last_zero + torch.exp(log_g.squeeze(-1) * float(T)) * init_f
 
         s_norm = F.normalize(s_prev, p=2.0, dim=-1, eps=1e-8)
         novelty = (1.0 - (u_f * s_norm).sum(dim=-1)).clamp(min=0.0, max=2.0)
@@ -1345,6 +1348,8 @@ class HelicalStateGatedGQA(nn.Module):
         qkvu = self.qkvu(x)
 
         if T == 1 and HAS_TRITON and x.is_cuda:
+            assert ema_state.is_contiguous() and cum_clock.is_contiguous(), "ema_state and cum_clock must be contiguous"
+            assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkvu_c = qkvu.contiguous()
             pos_dev = (
                 pos_tensor
@@ -1381,8 +1386,13 @@ class HelicalStateGatedGQA(nn.Module):
                 z_scale=Z_SCALE_128,
                 SPLIT_BF16=self.split_bf16,
             )
-            kv_end = fixed_kv_len if fixed_kv_len is not None else (start_pos + 1)
-            attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            if fixed_kv_len is not None:
+                kv_end = fixed_kv_len
+                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= pos_dev.view(1, 1, 1, 1)
+                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
+            else:
+                kv_end = start_pos + 1
+                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
             out_btd = _gqa_out_rotary_128_fwd_op(attn_out, step_clock, self.inv_freq)
             return self.o_proj(out_btd)
 
@@ -1403,8 +1413,13 @@ class HelicalStateGatedGQA(nn.Module):
         if start_pos == 0 and T > 1:
             attn_out = _gqa_sdpa(q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
         elif T == 1:
-            kv_end = fixed_kv_len if fixed_kv_len is not None else end_pos
-            attn_out = _gqa_sdpa(q_128, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            if fixed_kv_len is not None:
+                kv_end = fixed_kv_len
+                p_rhs = pos_tensor.view(1, 1, 1, 1) if pos_tensor is not None else (end_pos - 1)
+                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= p_rhs
+                attn_out = _gqa_sdpa(q_128, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
+            else:
+                attn_out = _gqa_sdpa(q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False)
         else:
             q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
             k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
@@ -1460,6 +1475,7 @@ class StandardRoPEGQA(nn.Module):
         B, T, D = x.shape
         qkv = self.qkv(x)
         if T == 1 and HAS_TRITON and x.is_cuda:
+            assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkv_c = qkv.contiguous()
             pos_dev = (
                 pos_tensor
@@ -1481,8 +1497,13 @@ class StandardRoPEGQA(nn.Module):
                 H_KV=self.n_kv_heads,
                 G=self.group_size,
             )
-            kv_end = fixed_kv_len if fixed_kv_len is not None else (start_pos + 1)
-            attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            if fixed_kv_len is not None:
+                kv_end = fixed_kv_len
+                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= pos_dev.view(1, 1, 1, 1)
+                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
+            else:
+                kv_end = start_pos + 1
+                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
             return self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, 1, D))
 
         end_pos = start_pos + T
@@ -1499,9 +1520,20 @@ class StandardRoPEGQA(nn.Module):
         v_cache[:, :, start_pos:end_pos, :] = v_t
         if start_pos == 0 and T > 1:
             attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
+        elif T == 1:
+            if fixed_kv_len is not None:
+                kv_end = fixed_kv_len
+                p_rhs = pos_tensor.view(1, 1, 1, 1) if pos_tensor is not None else (end_pos - 1)
+                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= p_rhs
+                attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
+            else:
+                attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False)
         else:
-            kv_end = fixed_kv_len if (T == 1 and fixed_kv_len is not None) else end_pos
-            attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
+            k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
+            attn_out = _gqa_sdpa(
+                q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False, attn_mask=(k_idx <= q_idx)
+            )
         return self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, D))
 
 
@@ -1691,7 +1723,7 @@ class GQAScaleTransformer(nn.Module):
             gu = blk.gate_up(blk.norm2(x))
             g_part, u_part = gu.chunk(2, dim=-1)
             x = x + blk.down(F.silu(g_part) * u_part)
-        if fixed_kv_len is None:
+        if pos_tensor is None:
             cache["pos"] = start_pos + idx.shape[1]
         x = self.final_norm(x)
         return self.lm_head(x) if return_all_logits else self.lm_head(x[:, -1:, :])

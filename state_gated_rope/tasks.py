@@ -265,7 +265,7 @@ def generate_semantic_offset_batch(
     """Benchmark 3: Bandpass Semantic-Offset Recall across variable-dwell state streams.
 
     Stream has `n_states` distinct consecutive semantic states s_0 .. s_{n_states - 1}.
-    Each state s_i repeats for dwell length r_i in [1, max_dwell].
+    Each state s_i repeats for dwell length r_i >= 1 drawn via random composition of total_tokens (scaled by max_dwell).
     To keep batch tensor rectangular with ZERO padding tokens, all examples in a batch share
     the same total token length `total_tokens` (sampled per batch around the mean dwell),
     with individual per-state dwells r_i >= 1 summing to `total_tokens` via random composition!

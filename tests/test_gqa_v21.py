@@ -160,3 +160,40 @@ def test_gqa_v21_analytical_backward_exactness() -> None:
     assert (clk1.grad - clk2.grad).abs().max().item() < 1e-4
     assert (lam1.grad - lam2.grad).abs().max().item() < 1e-4
 
+
+def test_gqa_v21_chunked_continuation_prefill_fixed_kv_len_and_gamma_coindexing() -> None:
+    """Verify multi-chunk T>1 continuation prefill causality, fixed_kv_len unwritten-slot masking, and gamma co-indexing."""
+    torch.manual_seed(123)
+    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=8, n_kv_heads=4, n_layers=2, base_d_ff=512, d_gate=32)
+
+    # 1. Slow discourse EMA (high gamma) must co-index with lowest floor eps_k and gentlest helical decay lambda_k
+    sgr_attn = HelicalStateGatedGQA(d_model=512, n_heads=8, n_kv_heads=4, d_gate=32)
+    gammas = sgr_attn.get_gammas()
+    epsilons = sgr_attn.get_epsilons()
+    lambdas = sgr_attn.get_lambdas()
+    assert gammas[0] > gammas[-1], f"Expected descending init_gammas, got {gammas.tolist()}"
+    assert epsilons[0] < epsilons[-1] and lambdas[0] < lambdas[-1]
+
+    # 2. Multi-chunk prefill (10 + 11 + 9 tokens) + fixed_kv_len T=1 decode with dirty unwritten slots must match full forward!
+    seq = torch.randint(5, 120, (2, 36))
+    for arm in ("standard_gqa_rope", "helical_gqa_v21"):
+        m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
+        full_logits, _, _ = m(seq, targets=seq)
+
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=48, device="cpu", dtype=torch.float32)
+        # Poison unwritten KV cache slots so any unmasked read beyond current pos fails immediately
+        for li in range(cfg_mini.n_layers):
+            cache["k"][li].fill_(7.5)
+            cache["v"][li].fill_(-3.25)
+
+        c1 = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
+        c2 = m.forward_with_kv_cache(seq[:, 10:21], cache, return_all_logits=True)
+        c3 = m.forward_with_kv_cache(seq[:, 21:30], cache, return_all_logits=True)
+        outs = [c1, c2, c3]
+        for t in range(30, 36):
+            outs.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False, fixed_kv_len=48))
+        cat_logits = torch.cat(outs, dim=1)
+        max_diff = (full_logits - cat_logits).abs().max().item()
+        assert max_diff < 2e-5, f"{arm} multi-chunk prefill / fixed_kv_len mismatch: {max_diff}"
+
+

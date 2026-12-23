@@ -38,8 +38,8 @@ We request compute to test whether the `~1.29×` pretraining compute multiplier 
 
 | Stage | Backbone | Arms | Tokens / Arm | Compute (`8× H100` or `TPU v5e-64`) | Est. Cost (`~$2.50–$3.50/GPU-hr`) |
 |---|---|---:|---:|---:|---:|
-| **Stage 1: 350M Factorial** | 24L, `d=1024`, `H=16` | 4 (`standard_rope`, `unary_gated_qk`, `flash_scalar_forget`, `v2_spiral_62_2`) | `8B` | ~110 H100 GPU-hrs | ~$330 |
-| **Stage 2: 1.3B Flagship** | 24L, `d=2048`, `H=16`, `d_head=128` | 2 (`standard_rope` vs. `v2_spiral`, 2 seeds or `28B` run) | `28B` | ~380 H100 GPU-hrs | ~$1,140 |
+| **Stage 1: 350M GQA Factorial** | 24L, `d=1024`, `d_head=128` | 4 (`standard_gqa_rope`, `fox_dekker_gqa`, `unary_spiral_gqa_dekker`, `helical_gqa_v21` + `6.2B` IsoFLOP baseline) | `8B` (`85%` FineWeb + `15%` Code) | ~110 H100 GPU-hrs | ~$330 |
+| **Stage 2: 1.3B GQA Flagship** | 24L, `d=2048`, `H_q=16, H_kv=4`, `d_head=128` | 2 (`standard_gqa_rope` vs. Stage-1 winning `helical_gqa_v21`) | `28B` | ~380 H100 GPU-hrs | ~$1,140 |
 | **Total Requested** | | | | **~490 H100 GPU-hrs** | **~$1,500** |
 
 ---
