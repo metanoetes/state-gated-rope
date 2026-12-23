@@ -1,6 +1,6 @@
-# State-Gated RoPE — 12-Layer / 124M `FineWeb-Edu` 3-Seed Verdict (`4.5B` Tokens Across 9 H100 Runs)
+# State-Gated RoPE — 12-Layer / 124M `FineWeb-Edu` 3-Seed Verdict (`6.0B` Tokens Across 12 H100 Runs)
 
-Pre-registered in [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md); full outputs in [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md) (4-arm `500M`-token factorial), [`results/fineweb_124m_confirmatory_500m_3seed_62_2.md`](results/fineweb_124m_confirmatory_500m_3seed_62_2.md) (5-run 3-seed `d_head = 64` fused replication), [`results/fineweb_124m_gate_b4_pass.md`](results/fineweb_124m_gate_b4_pass.md) (Gate-B4 throughput benchmark), and merged aggregate [`results/fineweb_124m_all_9runs_4p5B.json`](results/fineweb_124m_all_9runs_4p5B.json).
+Pre-registered in [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md); full outputs in [`results/fineweb_124m_confirmatory_500m.md`](results/fineweb_124m_confirmatory_500m.md) (4-arm `500M`-token factorial), [`results/fineweb_124m_confirmatory_500m_3seed_62_2.md`](results/fineweb_124m_confirmatory_500m_3seed_62_2.md) (5-run 3-seed `d_head = 64` fused replication), [`results/fineweb_124m_gate_b4_pass.md`](results/fineweb_124m_gate_b4_pass.md) (Gate-B4 throughput benchmark), [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) (Reviewer-#2 non-scaling closure: `fixed_spiral_62_2` control, `LAMBADA`/`WikiText-103`, `4k`/`8k`/`16k` vs. `Dynamic-NTK`/`YaRN`, and `CUDAGraph` `T=1` decode), and merged aggregate [`results/fineweb_124m_all_9runs_4p5B.json`](results/fineweb_124m_all_9runs_4p5B.json).
 
 - **Backbone:** 12-layer GPT-2-scale pre-norm Transformer (`vocab_size = 50,304`, `d_model = 768`, `n_heads = 12`, `d_head = 64`, tied embeddings, `RMSNorm`, `bf16` mixed precision, `torch.compile`), strictly parameter-matched across all arms to **`123,587,328 – 123,587,760` parameters (`< 0.00035%` spread)** by reducing MLP hidden width on gated arms (`d_ff = 2880` vs. `3072`).
 - **Training Horizon:** **`7,630` steps × `65,536` tokens/step = `500,039,680` `FineWeb-Edu` tokens per run** × **9 full `124M` runs = `4.50B` `FineWeb-Edu` tokens trained on NVIDIA H100 GPUs** (`$14.20` for the 9 full `500M`-token runs; `$15.68` total including smoke & kernel benchmarks out of `$30.00` Modal free credit).
@@ -58,3 +58,20 @@ Evaluating pure `7,630`-step (`500M`-token) checkpoints saved strictly *before* 
 | **`v2_spiral_62_2`** — Validation Stream (`256 × 4096` tok) | **`3.4656` (`PPL 32.0`)** | **`3.4361` (`PPL 31.1`)** | **`3.4230` (`PPL 30.7`)** | **`3.4334` (`PPL 31.0`)** |
 | **`standard_rope`** — Contiguous Single-Doc (`128` docs `>= 4k`, zero `EOT`) | `3.4924` (`PPL 32.9`) | `4.3994` (`PPL 81.4`) | `5.3622` (`PPL 213.2`) | `5.6354` (`PPL 280.2`) |
 | **`v2_spiral_62_2`** — Contiguous Single-Doc (`128` docs `>= 4k`, zero `EOT`) | **`3.4601` (`PPL 31.8`)** | **`3.4783` (`PPL 32.4`)** | **`3.4899` (`PPL 32.8`)** | **`3.4656` (`PPL 32.0`)** |
+
+---
+
+## 5. Reviewer-#2 Non-Scaling Closure (`fixed_spiral_62_2` Control, `LAMBADA`/`WikiText-103`, `16k` vs. `YaRN`, `CUDAGraph` Decode; [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md))
+
+1. **`124M` Component Attribution (`g_t ≡ 1` Fixed Helix + Value Rotation vs. Stateful EMA Clock, `seed=0`):**
+   - `fixed_spiral_62_2` ($g_t \equiv 1$, full $d_{\text{ff}} = 3072$, `123,587,472` params): `Val Loss = 3.4674` (`PPL 32.05`), accounting for `44%` (`-0.0134` nats) of the gain over `standard_rope` (`3.4808`), while **`v2_spiral_62_2`** (`3.4505`, `PPL 31.52`, $d_{\text{ff}} = 2880$) adds the larger **`56%` (`-0.0169` nats)** despite `-192` MLP width.
+   - At $T = 4096$ (`4×`), constant-clock `fixed_spiral_62_2` retains overwrites (`90.6%` prose / `89.4%` boilerplate) **only by obliterating untouched early facts (`8.2%` prose / `10.2%` boilerplate)**, whereas `v2_spiral_62_2` (`s0`) retains **`96.1%` prose / `98.1%` boilerplate** untouched facts (`+87.9 pp`).
+2. **Zero-Shot Downstream NLP (`LAMBADA` & `WikiText-103`, Pure Unprobed Checkpoints):**
+   - `standard_rope`: `LAMBADA` `17.89%` (`PPL 164.55`), `WikiText-103` `4.1277` nats (`PPL 62.04`)
+   - `fixed_spiral_62_2`: `LAMBADA` `17.21%` (`PPL 165.38`), `WikiText-103` `4.1245` nats (`PPL 61.84`)
+   - **`v2_spiral_62_2`**: **`LAMBADA` `18.34%` (`PPL 137.98`, `-16.1%` target PPL)**, **`WikiText-103` `4.0729` nats (`PPL 58.73`, `-0.0548` nats out-of-domain)**
+3. **Extreme `4k` (`4×`), `8k` (`8×`), and `16k` (`16×`) Zero-Shot Extrapolation vs. `Dynamic-NTK` & `YaRN`:**
+   - At $T = 16,384$ (`16×` $T_{\text{train}}$), `v2_spiral_62_2` (with **zero** rescaling) holds **`3.377 / 3.407 / 3.448 / 3.391` nats** across validation stream quarters (`PPL 29.7` at $12\text{k}..16\text{k}$) and **`3.491 / 3.534 / 3.497 / 3.397` nats** across contiguous `16k+` single documents, beating `standard_rope` (`6.671`), `Dynamic-NTK` (`5.884`), and **`standard_rope + YaRN` (`3.568` stream / `3.607` single-doc, `-0.18` to `-0.21` nats advantage)**.
+4. **H100 `CUDAGraph` `T = 1` KV-Cached Decode & Exact Cache Equivalence:**
+   - Parallel prefill matches step-by-step `T = 1` KV-cached decode to `fp32` $\max|\Delta\text{logit}| = 2.29 \times 10^{-5}$.
+   - Under captured H100 `CUDAGraph` (`1,024`-token KV cache), `fixed_spiral_62_2` matches `standard_rope` (`0.825` vs. `0.807 ms/step` at $B=1$; `24,570` vs. `24,046 tok/s`, `1.022×` at $B=32$); `v2_spiral_62_2` runs at `1.296 ms/step` (`771.5 tok/s`, $B=1$) and `17,664 tok/s` (`0.735×`, $B=32`, `+40 µs/layer` unfused PyTorch $T=1$ EMA step).

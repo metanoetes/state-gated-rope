@@ -32,12 +32,26 @@ Zhixuan Lin, Evgenii Nikishin, Xu~Owen He, and Aaron Courville.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2025.
 
+\bibitem{merity2016pointer}
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher.
+\newblock Pointer sentinel mixture models.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2017.
+
 \bibitem{movahedi2026selective}
 Sajad Movahedi, Timur Carstensen, Arshia Afzal, Frank Hutter, Antonio Orvieto,
   and Volkan Cevher.
 \newblock Selective rotary position embedding.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2026.
+
+\bibitem{paperno2016lambada}
+Denis Paperno, Germ{\'a}n Kruszewski, Angeliki Lazaridou, Ngoc~Quan Pham,
+  Raffaella Bernardi, Sandro Pezzelle, Marco Baroni, Gemma Boleda, and Raquel
+  Fern{\'a}ndez.
+\newblock The {LAMBADA} dataset: Word prediction requiring a broad discourse
+  context.
+\newblock In {\em Association for Computational Linguistics (ACL)}, 2016.
 
 \bibitem{peng2023yarn}
 Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole.

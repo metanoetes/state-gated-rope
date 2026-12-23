@@ -20,9 +20,9 @@
 
 ---
 
-## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`11` Runs × `500M` Tokens = `5.5B` Tokens Total)
+## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`12` Runs × `500M` Tokens = `6.0B` Tokens Total)
 
-Full pre-registration, manuscript, compiled PDF, and results: [`PAPER.md`](PAPER.md) · [`paper/state_gated_rope.pdf`](paper/state_gated_rope.pdf) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
+Full pre-registration, manuscript, compiled PDF, and results: [`PAPER.md`](PAPER.md) · [`paper/state_gated_rope.pdf`](paper/state_gated_rope.pdf) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
 
 ![124M FineWeb-Edu Pretraining Loss & Held-Out Perplexity](paper/figures/fig1_fineweb_124m_loss.svg)
 
@@ -48,6 +48,10 @@ All arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model 
 | **Prose Stale-Memory Error (`T=2048` / `T=4096`, lower is better)** | `0.632 / 0.453` | `0.148 / 0.363` | `0.297 / 0.250` | **`0.051`** `/ 0.176` | `0.082 /` **`0.139`** |
 | **12-Layer Clock Hierarchy (`Gate B3`, peak boundary lift)** | — | `12/12` (`1.38×`) | `12/12` (`1.47×`) | `12/12` (`1.49×`) | **`36/36` layers (`1.53×–1.73×`)** |
 | **Compiled H100 Throughput (`T=1024` / `T=4096`, `tok/s`)** | `496.9k / 401.0k` | `454.1k / —` | `415.7k / —` | `373.0k / 287.3k` | **`440.7k` (`0.89×`) / `359.1k` (`0.90×`)** |
+| **Zero-Shot `WikiText-103` Test PPL / `LAMBADA` Target PPL (`s0`, ↓)** | `62.04` / `164.55` | — | — | — | **`58.73` (`-0.055` nats) / `137.98` (`-16.1%`)** |
+| **Unprobed `T=16,384` (`16×` OOD) `Q4` Stream / Single-Doc NLL (`s0`, ↓)** | `6.671 / 6.212` (`YaRN: 3.568 / 3.607`) | — | — | — | **`3.391` (`PPL 29.7`) / `3.397` (zero rescaling)** |
+
+> **124M Component Attribution (`fixed_spiral_62_2`, $g_t \equiv 1$, full `d_ff = 3072`, `500M` tok):** Constant-clock `VO-RoPE + fixed helix` reaches `3.4674` nats (`44%` of the `FineWeb-Edu` gain), gives **zero gain** on `LAMBADA` (`PPL 165.38`), and **wipes out untouched early facts at `T = 4096` (`8.2%` prose / `10.2%` boilerplate vs. `96.1% / 98.1%` for `v2_spiral_62_2` `s0`)**, confirming the stateful EMA semantic clock drives both out-of-domain transfer and long-horizon retention.
 
 ---
 

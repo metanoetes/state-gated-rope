@@ -144,3 +144,46 @@ def test_package_reexports_and_per_position_loss() -> None:
     assert pp["seq_len"] == 128
     assert len(pp["stream_quarter_means_nats"]) == 4
     assert pp.get("n_single_doc_seqs", 0) >= 4
+
+
+def test_kv_cached_decode_yarn_ntk_and_prefix_symmetry() -> None:
+    torch.manual_seed(303)
+    cfg_mini = ScaleLMConfig(
+        vocab_size=128, d_model=64, n_heads=4, n_layers=3, base_d_ff=128, d_gate_ema=16, d_gate_gram=6
+    )
+
+    # 1. Exact prefill + T=1 step-by-step KV-cached decode == full parallel forward
+    seq = torch.randint(5, 120, (2, 32))
+    for arm in ("standard_rope", "fixed_spiral_62_2", "v2_spiral_62_2"):
+        m = CausalBPETransformer(cfg_mini, arm=arm).eval()
+        full_logits, _, _ = m(seq, targets=seq)
+
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=32, device="cpu", dtype=torch.float32)
+        pref = m.forward_with_kv_cache(seq[:, :12], cache, return_all_logits=True)
+        outs = [pref]
+        for t in range(12, 32):
+            outs.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False))
+        cat_logits = torch.cat(outs, dim=1)
+        max_diff = (full_logits - cat_logits).abs().max().item()
+        assert max_diff < 1e-5, f"KV-cache mismatch on {arm}: {max_diff}"
+
+    # 2. Zero-shot Dynamic-NTK and YaRN scaling execute cleanly at 2x length
+    m_std = CausalBPETransformer(cfg_mini, arm="standard_rope").eval()
+    x_long = torch.randint(5, 120, (2, 64))
+    logits_raw, _, _ = m_std(x_long, targets=x_long)
+    for scale_mode in ("dynamic_ntk", "yarn"):
+        m_std.set_rope_scaling(scale_mode, orig_max_len=32)
+        logits_scaled, _, _ = m_std(x_long, targets=x_long)
+        assert torch.isfinite(logits_scaled).all()
+        assert (logits_scaled - logits_raw).abs().max().item() > 1e-4
+
+    # 3. Proposition 1: Homogeneous prefix `a^8` without BOS vs. with BOS
+    m_sgr = CausalBPETransformer(cfg_mini, arm="v2_spiral_62_2").eval()
+    hom_no_bos = torch.full((1, 8), 42, dtype=torch.long)
+    l_nobos, _, _ = m_sgr(hom_no_bos, targets=hom_no_bos)
+    assert (l_nobos[0] - l_nobos[0, 0:1]).abs().max().item() < 1e-5
+
+    hom_bos = torch.cat([torch.tensor([[1]]), hom_no_bos], dim=1)
+    l_bos, _, _ = m_sgr(hom_bos, targets=hom_bos)
+    assert (l_bos[0, 2] - l_bos[0, 1]).abs().max().item() > 1e-4
+

@@ -1344,6 +1344,7 @@ class ScaleAttentionArm(nn.Module):
         "state_gated_qkv",
         "v2_spiral_qkv",
         "v2_spiral_62_2",
+        "fixed_spiral_62_2",
         "v2_spiral_flex",
         "v2_full_qkv",
     )
@@ -1366,6 +1367,9 @@ class ScaleAttentionArm(nn.Module):
         self.d_head = d_model // n_heads
         assert self.d_head % 2 == 0
         self.arm = arm
+        self.rope_base = rope_base
+        self.rope_scaling_mode: str = "none"
+        self.rope_orig_max_len: int = 1024
 
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=False)
         self.o_proj = nn.Linear(d_model, d_model, bias=False)
@@ -1383,12 +1387,131 @@ class ScaleAttentionArm(nn.Module):
         elif arm == "unary_gated_qk":
             self.unary_gate = nn.Linear(d_model, n_heads, bias=True)
 
-        if arm in ("v2_spiral_qkv", "v2_spiral_62_2", "v2_spiral_flex", "v2_full_qkv"):
+        if arm in ("v2_spiral_qkv", "v2_spiral_62_2", "fixed_spiral_62_2", "v2_spiral_flex", "v2_full_qkv"):
             init_lams = torch.logspace(math.log10(0.002), math.log10(0.08), steps=n_heads)
             self.spiral_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
         elif arm == "flash_scalar_forget":
             init_lams = torch.logspace(math.log10(0.02), math.log10(1.20), steps=n_heads)
             self.forget_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
+
+    def _scaled_standard_inv_freq(self, seq_len: int) -> Tuple[torch.Tensor, float]:
+        """Compute effective `inv_freq` and Q/K temperature multiplier for Dynamic-NTK or YaRN."""
+        if self.rope_scaling_mode == "none" or seq_len <= self.rope_orig_max_len:
+            return self.inv_freq, 1.0
+        scale = float(seq_len) / float(self.rope_orig_max_len)
+        if self.rope_scaling_mode == "dynamic_ntk":
+            ntk_base = self.rope_base * (scale ** (self.d_head / max(2, self.d_head - 2)))
+            eff_freq = 1.0 / (
+                ntk_base ** (torch.arange(0, self.d_head, 2, device=self.inv_freq.device, dtype=torch.float32) / self.d_head)
+            )
+            return eff_freq, 1.0
+        if self.rope_scaling_mode == "yarn":
+            # Peng et al. (ICLR 2024): NTK-by-parts ramp (beta_fast=32, beta_slow=1) + mscale=0.1*ln(s)+1
+            wavelengths = 2.0 * math.pi / self.inv_freq
+            rotations = float(self.rope_orig_max_len) / wavelengths
+            beta_fast, beta_slow = 32.0, 1.0
+            ramp = ((rotations - beta_slow) / (beta_fast - beta_slow)).clamp(0.0, 1.0)
+            eff_freq = (1.0 - ramp) * (self.inv_freq / scale) + ramp * self.inv_freq
+            mscale = 0.1 * math.log(scale) + 1.0
+            return eff_freq, mscale
+        raise ValueError(f"Unknown rope_scaling_mode: {self.rope_scaling_mode!r}")
+
+    def forward_with_kv_cache(
+        self,
+        x: torch.Tensor,
+        k_cache: torch.Tensor,
+        v_cache: torch.Tensor,
+        start_pos: int,
+        ema_state: Optional[torch.Tensor] = None,
+        cum_clock: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[torch.Tensor]]:
+        """Prefill (`T > 1`) or incremental single-token decode (`T == 1`) with immutable KV cache."""
+        B, T, D = x.shape
+        end_pos = start_pos + T
+        qkv = self.qkv(x).view(B, T, 3, self.n_heads, self.d_head)
+
+        if self.arm in ("v2_spiral_62_2", "fixed_spiral_62_2"):
+            if self.arm == "v2_spiral_62_2":
+                assert ema_state is not None and cum_clock is not None
+                if start_pos == 0 and T > 1:
+                    g, _, new_ema = self.ema_gate(x, prev_state=None)
+                else:
+                    g, _, new_ema = self.ema_gate(x, prev_state=ema_state)
+                clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)  # (B, H, T) fp32
+                new_clock = clock_step[:, :, -1]
+            else:
+                new_ema = ema_state
+                clock_step = (
+                    torch.arange(start_pos + 1, end_pos + 1, device=x.device, dtype=torch.float32)
+                    .view(1, 1, T)
+                    .expand(B, self.n_heads, T)
+                    .contiguous()
+                )
+                new_clock = clock_step[:, :, -1]
+
+            lambdas = F.softplus(self.spiral_eta.float())
+            q_64, k_64, v_rot = _fused_qkv_62_2_fwd_op(qkv, clock_step, lambdas, self.inv_freq)
+            k_cache[:, :, start_pos:end_pos, :] = k_64
+            v_cache[:, :, start_pos:end_pos, :] = v_rot
+
+            if start_pos == 0 and T > 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True
+                )
+            elif T == 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False
+                )
+            else:
+                q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
+                k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
+                mask = k_idx <= q_idx
+                attn_out = F.scaled_dot_product_attention(
+                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=mask, is_causal=False
+                )
+            out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock_step, self.inv_freq)
+            return self.o_proj(out_btd), new_ema, new_clock
+
+        if self.arm == "standard_rope":
+            q = qkv[:, :, 0].transpose(1, 2)
+            k = qkv[:, :, 1].transpose(1, 2)
+            v = qkv[:, :, 2].transpose(1, 2)
+            eff_freq, mscale = self._scaled_standard_inv_freq(end_pos)
+            if HAS_TRITON and x.is_cuda:
+                pos_clock = (
+                    torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32)
+                    .view(1, 1, T)
+                    .expand(B, self.n_heads, T)
+                    .contiguous()
+                )
+                q_rot = _clock_rotary_fwd_op(q, pos_clock, eff_freq, 1.0, float(mscale))
+                k_rot = _clock_rotary_fwd_op(k, pos_clock, eff_freq, 1.0, float(mscale))
+            else:
+                pos = torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
+                angles = pos * eff_freq.view(1, 1, 1, -1)
+                cos, sin = torch.cos(angles), torch.sin(angles)
+                q_rot = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype), scale=mscale)
+                k_rot = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype), scale=mscale)
+            k_cache[:, :, start_pos:end_pos, :] = k_rot
+            v_cache[:, :, start_pos:end_pos, :] = v
+            if start_pos == 0 and T > 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True
+                )
+            elif T == 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False
+                )
+            else:
+                q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
+                k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
+                attn_out = F.scaled_dot_product_attention(
+                    q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=(k_idx <= q_idx), is_causal=False
+                )
+            out = self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, D))
+            return out, ema_state, cum_clock
+
+        raise NotImplementedError(f"KV-cache decode not implemented for arm={self.arm}")
 
     def forward(
         self,
@@ -1399,15 +1522,25 @@ class ScaleAttentionArm(nn.Module):
         qkv = self.qkv(x).view(B, T, 3, self.n_heads, self.d_head)
         diag: Optional[Dict[str, torch.Tensor]] = {} if return_diagnostics else None
 
-        if self.arm == "v2_spiral_62_2":
-            g, _, _ = self.ema_gate(x)  # fp32
-            clock = torch.cumsum(g, dim=-1)  # fp32
+        if self.arm in ("v2_spiral_62_2", "fixed_spiral_62_2"):
+            if self.arm == "v2_spiral_62_2":
+                g, _, _ = self.ema_gate(x)  # fp32
+                clock = torch.cumsum(g, dim=-1)  # fp32
+            else:
+                g = None
+                clock = (
+                    torch.arange(1, T + 1, device=x.device, dtype=torch.float32)
+                    .view(1, 1, T)
+                    .expand(B, self.n_heads, T)
+                    .contiguous()
+                )
             lambdas = F.softplus(self.spiral_eta.float())
             q_64, k_64, v_rot = _fused_qkv_62_2_fwd_op(qkv, clock, lambdas, self.inv_freq)
             attn_out = F.scaled_dot_product_attention(q_64, k_64, v_rot, is_causal=True)
             out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock, self.inv_freq)
             if diag is not None:
-                diag["g"] = g.detach()
+                if g is not None:
+                    diag["g"] = g.detach()
                 diag["clock"] = clock.detach()
             return self.o_proj(out_btd), diag
 
@@ -1416,11 +1549,12 @@ class ScaleAttentionArm(nn.Module):
         v = qkv[:, :, 2].transpose(1, 2)
 
         if self.arm == "standard_rope":
+            eff_freq, mscale = self._scaled_standard_inv_freq(T)
             pos = torch.arange(T, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
-            angles = pos * self.inv_freq.view(1, 1, 1, -1)
+            angles = pos * eff_freq.view(1, 1, 1, -1)
             cos, sin = torch.cos(angles), torch.sin(angles)
-            q = apply_rotary_fp32_trig(q, cos, sin)
-            k = apply_rotary_fp32_trig(k, cos, sin)
+            q = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype), scale=mscale)
+            k = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype), scale=mscale)
             attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
             if diag is not None:
                 diag["clock"] = pos.squeeze(-1).expand(B, self.n_heads, T)
@@ -1636,6 +1770,69 @@ class CausalBPETransformer(nn.Module):
         # Inference optimization: only project last token unless full logits requested
         logits = self.lm_head(x[:, -1:, :])
         return logits, None, diags
+
+    def set_rope_scaling(self, mode: str = "none", orig_max_len: int = 1024) -> None:
+        """Configure zero-shot inference frequency scaling (`none`, `dynamic_ntk`, `yarn`)."""
+        for blk in self.blocks:
+            blk.attn.rope_scaling_mode = mode
+            blk.attn.rope_orig_max_len = orig_max_len
+
+    def init_kv_cache(
+        self,
+        batch_size: int,
+        max_seq_len: int,
+        device: torch.device | str,
+        dtype: torch.dtype = torch.float32,
+    ) -> Dict[str, Any]:
+        """Allocate immutable paged/contiguous KV cache + O(1) (`33`-float/head) EMA prefix state."""
+        L = self.cfg.n_layers
+        H = self.cfg.n_heads
+        Dh = self.cfg.d_model // H
+        Dg = self.cfg.d_gate_ema
+        k_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
+        v_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
+        has_ema = self.arm == "v2_spiral_62_2"
+        ema_states = [
+            torch.zeros((batch_size, H, Dg), device=device, dtype=torch.float32) if has_ema else None
+            for _ in range(L)
+        ]
+        cum_clocks = [
+            torch.zeros((batch_size, H), device=device, dtype=torch.float32) if has_ema else None
+            for _ in range(L)
+        ]
+        return {
+            "k": k_caches,
+            "v": v_caches,
+            "ema": ema_states,
+            "clock": cum_clocks,
+            "pos": 0,
+        }
+
+    def forward_with_kv_cache(
+        self,
+        idx: torch.Tensor,
+        cache: Dict[str, Any],
+        return_all_logits: bool = False,
+    ) -> torch.Tensor:
+        """Run prefill or `T = 1` autoregressive step updating `cache` in-place."""
+        start_pos = int(cache["pos"])
+        x = self.tok_emb(idx)
+        for li, blk in enumerate(self.blocks):
+            a_out, new_ema, new_clock = blk.attn.forward_with_kv_cache(
+                blk.norm1(x),
+                k_cache=cache["k"][li],
+                v_cache=cache["v"][li],
+                start_pos=start_pos,
+                ema_state=cache["ema"][li],
+                cum_clock=cache["clock"][li],
+            )
+            cache["ema"][li] = new_ema
+            cache["clock"][li] = new_clock
+            x = x + a_out
+            x = x + blk.fc2(F.gelu(blk.fc1(blk.norm2(x)), approximate="tanh"))
+        cache["pos"] = start_pos + idx.shape[1]
+        x = self.final_norm(x)
+        return self.lm_head(x) if return_all_logits else self.lm_head(x[:, -1:, :])
 
 
 # ---------------------------------------------------------------------------
