@@ -187,3 +187,66 @@ def test_kv_cached_decode_yarn_ntk_and_prefix_symmetry() -> None:
     l_bos, _, _ = m_sgr(hom_bos, targets=hom_bos)
     assert (l_bos[0, 2] - l_bos[0, 1]).abs().max().item() > 1e-4
 
+
+def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
+    from bpe_124m import _fused_qkv_dekker_60_4_fwd_op
+
+    torch.manual_seed(404)
+    # 1. Exact fp64 finite-difference gradcheck on Dekker custom op (rotary=True and rotary=False)
+    B, T, H, D = 2, 5, 2, 16  # C_tot = 3*16 - 8 = 40
+    qkv64 = torch.randn(B, T, H, 3 * D - 8, dtype=torch.float64, requires_grad=True)
+    clk64 = torch.cumsum(torch.rand(B, H, T, dtype=torch.float64), dim=-1).detach().requires_grad_(True)
+    lam64 = (0.05 + 0.1 * torch.rand(H, dtype=torch.float64)).detach().requires_grad_(True)
+    inv_f = (1.0 / (10000.0 ** (torch.arange(0, D, 2, dtype=torch.float64) / D)))
+    for rot_flag in (True, False):
+        assert torch.autograd.gradcheck(
+            lambda qkv_in, c_in, l_in: _fused_qkv_dekker_60_4_fwd_op(qkv_in, c_in, l_in, inv_f, rot_flag),
+            (qkv64, clk64, lam64),
+            eps=1e-6,
+            atol=1e-5,
+        )
+
+    # 2. Dekker double-bf16 eliminates staircase quantization & 8000-clamp cutoff out to T=16,384
+    T_long = 512
+    c_huge = torch.linspace(9000.0, 16384.0, steps=T_long, dtype=torch.float32).view(1, 1, T_long)
+    zero_qkv = torch.zeros((1, T_long, 1, 3 * 64 - 8), dtype=torch.bfloat16)
+    inv64 = 1.0 / (10000.0 ** (torch.arange(0, 64, 2, dtype=torch.float32) / 64))
+    for lam_val, tol in ((0.08, 0.02), (0.25, 0.05)):
+        lam_f = torch.tensor([lam_val], dtype=torch.float32)
+        q_bf, k_bf, _ = _fused_qkv_dekker_60_4_fwd_op(zero_qkv, c_huge, lam_f, inv64, False)
+        scores_bf16_in = torch.matmul(q_bf.float(), k_bf.float().transpose(-1, -2)) / 8.0
+        exact_decay = -lam_f[0] * (c_huge[0, 0].unsqueeze(-1) - c_huge[0, 0].unsqueeze(-2))
+        causal_err = torch.tril(scores_bf16_in[0, 0] - exact_decay).abs().max().item()
+        assert causal_err < tol, f"Dekker bf16 decay error too large at lam={lam_val}: {causal_err}"
+
+    # 3. Zero dead QKV weights + chunked continuation prefill + T=1 decode + true_dynamic_yarn Q1 invariance
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=2, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    seq = torch.randint(5, 120, (2, 28))
+    for arm in ("v2_spiral_dekker_60_4", "unary_spiral_dekker_60_4", "fox_dekker_scalar"):
+        m = CausalBPETransformer(cfg_mini, arm=arm)
+        full_logits, loss, _ = m(seq, targets=seq)
+        assert loss is not None
+        loss.backward()
+        for blk in m.blocks:
+            row_grad_norm = blk.attn.qkv.weight.grad.abs().sum(dim=-1)
+            assert (row_grad_norm > 0).all(), f"Dead QKV weight row found in {arm}"
+
+        m.eval()
+        full_eval, _, _ = m(seq, targets=seq)
+        cache = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p1 = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
+        p2 = m.forward_with_kv_cache(seq[:, 10:20], cache, return_all_logits=True)  # tests T>1 continuation!
+        steps = [p1, p2]
+        for t in range(20, 28):
+            steps.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False))
+        cat_eval = torch.cat(steps, dim=1)
+        assert (full_eval - cat_eval).abs().max().item() < 1e-5, f"Chunked+step KV mismatch on {arm}"
+
+    m_std = CausalBPETransformer(cfg_mini, arm="standard_rope").eval()
+    x_long = torch.randint(5, 120, (2, 64))
+    raw_64, _, _ = m_std(x_long, targets=x_long)
+    m_std.set_rope_scaling("true_dynamic_yarn", orig_max_len=32)
+    dyn_64, _, _ = m_std(x_long, targets=x_long)
+    # Q1 (positions < 32) must have ZERO distortion under true per-position Dynamic-YaRN!
+    assert (dyn_64[:, :32, :] - raw_64[:, :32, :]).abs().max().item() < 1e-6
+

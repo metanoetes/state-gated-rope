@@ -131,7 +131,7 @@ def build_fig1_loss_and_ppl(data: dict, out_path: Path) -> None:
     def py_b(ppl: float) -> float:
         return bx_y + (1.0 - (ppl - p_min) / (p_max - p_min)) * bx_h
 
-    svg.append(f'<text x="{bx_x}" y="30" font-size="14" font-weight="700" fill="#111827">B. Held-Out 5M-Token Val Perplexity (↓)</text>')
+    svg.append(f'<text x="{bx_x}" y="30" font-size="14" font-weight="700" fill="#111827">B. Held-Out FineWeb-Edu Val Perplexity (↓)</text>')
     svg.append(f'<rect x="{bx_x}" y="{bx_y}" width="{bx_w}" height="{bx_h}" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>')
 
     for pv in [31.5, 32.0, 32.5, 33.0]:
@@ -164,7 +164,7 @@ def build_fig1_loss_and_ppl(data: dict, out_path: Path) -> None:
         svg.append(f'<text x="{cx + bw/2:.1f}" y="{lbl_y:.1f}" font-size="10.5" font-weight="700" fill="{txt_c}" text-anchor="middle">{val:.2f}</text>')
         svg.append(f'<text x="{cx + bw/2:.1f}" y="{bx_y + bx_h + 18}" font-size="9.6" fill="#374151" text-anchor="middle">{_esc(label)}</text>')
 
-    svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="{bx_y + bx_h + 40}" font-size="11.5" font-weight="600" fill="#0f766e" text-anchor="middle">Paired 3-Seed Δ = -0.0332 ± 0.0048 nats (&gt;10σ)</text>')
+    svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="{bx_y + bx_h + 40}" font-size="11.2" font-weight="600" fill="#0f766e" text-anchor="middle">Paired 3-Seed Δ = -0.0332 ± 0.0048 nats (t = -11.9, p = 0.007)</text>')
     svg.append("</svg>")
     out_path.write_text("\n".join(svg))
 

@@ -350,7 +350,7 @@ def aggregate_results(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
                 vals = [ar["metrics"][k] for ar in arm_runs]
                 agg_m[k] = {
                     "mean": round(float(np.mean(vals)), 4),
-                    "std": round(float(np.std(vals, ddof=0)), 4),
+                    "std": round(float(np.std(vals, ddof=1 if len(vals) > 1 else 0)), 4),
                     "per_seed": vals,
                 }
             summary[task][arm] = agg_m

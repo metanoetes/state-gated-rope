@@ -20,9 +20,9 @@
 
 ---
 
-## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`12` Runs × `500M` Tokens = `6.0B` Tokens Total)
+## 1. 12-Layer / 124M `FineWeb-Edu` H100 Benchmark (`15` Runs × `500M` Tokens = `7.5B` Tokens Total)
 
-Full pre-registration, manuscript, compiled PDF, and results: [`PAPER.md`](PAPER.md) · [`paper/state_gated_rope.pdf`](paper/state_gated_rope.pdf) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
+Full pre-registration, manuscript, compiled PDF, and results: [`PAPER.md`](PAPER.md) · [`paper/state_gated_rope.pdf`](paper/state_gated_rope.pdf) · [`paper/main.tex`](paper/main.tex) · [`PREREG_124M_BPE.md`](PREREG_124M_BPE.md) · [`SUMMARY_124M_BPE.md`](SUMMARY_124M_BPE.md) · [`results/audit_closure_124m.md`](results/audit_closure_124m.md) · [`results/reviewer2_closure_124m.md`](results/reviewer2_closure_124m.md) · [`GRANT_SUBMISSION_READY.md`](GRANT_SUBMISSION_READY.md) · [`LICENSE`](LICENSE).
 
 ![124M FineWeb-Edu Pretraining Loss & Held-Out Perplexity](paper/figures/fig1_fineweb_124m_loss.svg)
 
@@ -51,7 +51,7 @@ All arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model 
 | **Zero-Shot `WikiText-103` Test PPL / `LAMBADA` Target PPL (`s0`, ↓)** | `62.04` / `164.55` | — | — | — | **`58.73` (`-0.055` nats) / `137.98` (`-16.1%`)** |
 | **Unprobed `T=16,384` (`16×` OOD) `Q4` Stream / Single-Doc NLL (`s0`, ↓)** | `6.671 / 6.212` (`YaRN: 3.568 / 3.607`) | — | — | — | **`3.391` (`PPL 29.7`) / `3.397` (zero rescaling)** |
 
-> **124M Component Attribution (`fixed_spiral_62_2`, $g_t \equiv 1$, full `d_ff = 3072`, `500M` tok):** Constant-clock `VO-RoPE + fixed helix` reaches `3.4674` nats (`44%` of the `FineWeb-Edu` gain), gives **zero gain** on `LAMBADA` (`PPL 165.38`), and **wipes out untouched early facts at `T = 4096` (`8.2%` prose / `10.2%` boilerplate vs. `96.1% / 98.1%` for `v2_spiral_62_2` `s0`)**, confirming the stateful EMA semantic clock drives both out-of-domain transfer and long-horizon retention.
+> **Unified 6-Checkpoint 124M Audit ([`results/audit_closure_124m.md`](results/audit_closure_124m.md), `500M` tok/arm, 14-bit Dekker double-`bf16` `60+4` with `0` dead QKV weights & `100%` `bf16` KV-decode top-1 agreement):** Across all `5.00M` disjoint `FineWeb-Edu` validation tokens, data-dependent Helical State-Gated RoPE variants (`unary_spiral_dekker_60_4`: `3.4544`, `v2_spiral_62_2`: `3.4561`, `v2_spiral_dekker_60_4`: `3.4577`) outperform `standard_rope` (`3.4868`), authentic unclamped 14-bit Dekker `FoX` (`fox_dekker_scalar`: `3.4746`, `LAMBADA` `PPL 161.3`, `60.2%` `T=4096` untouched recall), and constant-clock `fixed_spiral_62_2` ($g_t \equiv 1$: `3.4723`, `LAMBADA` `PPL 165.4`, **`8.2%` `T=4096` untouched collapse**). Explicit EMA novelty clocks (`v2_spiral`) lead out-of-domain discourse (`WikiText-103` `PPL 58.73`, `LAMBADA` `PPL 138.0` / `18.80%` acc) and Layer-0 variable-dwell bandpass recall (`99.2%`), while deep residual-stream linear gating + Value rotation + Dekker helix (`unary_spiral_dekker_60_4`, `455.2k tok/s` = `0.916×` FA3 at `T=1024`) achieves the best Python code & indentation perplexity (`3.2859` / `PPL 26.73`; `1.6034` after `>=4` repeated BPE/space tokens) and `96.5% / 96.1%` `T=4096` KV recall. All helical arms hold flat zero-shot perplexity to `16k` (`3.367–3.391` stream `Q4`, `3.370–3.397` single-doc `Q4`), beating both static `YaRN` (`3.568 / 3.607`) and true per-position `Dynamic-YaRN` (`5.109 / 4.642`).
 
 ---
 
@@ -59,16 +59,16 @@ All arms share an identical 12-layer GPT-2 BPE backbone (`V = 50,304`, `d_model 
 
 Full pre-registrations and results: [`PREREG.md`](PREREG.md) · [`PREREG_v2.md`](PREREG_v2.md) · [`SUMMARY.md`](SUMMARY.md) · [`SUMMARY_v2.md`](SUMMARY_v2.md) · [`results/all_9arms_tables.md`](results/all_9arms_tables.md).
 
-| Condition (`mean ± std`, 3 seeds, `~82.9k` matched params) | `standard_rope` | `unary_gated_qk` | `scalar_forget` (FoX) | `state_gated_qkv` (`v1`) | **`v2_spiral_qkv`** |
+| Condition (`mean ± std`, `ddof=1`, 3 seeds, `~82.9k` matched params) | `standard_rope` | `unary_gated_qk` | `scalar_forget` (FoX) | `state_gated_qkv` (`v1`) | **`v2_spiral_qkv`** |
 |---|---:|---:|---:|---:|---:|
-| **MQAR** OOD `rep_L256` | `0.179 ± 0.028` | `0.452 ± 0.185` | `0.861 ± 0.001` | `0.879 ± 0.055` | **`0.933 ± 0.007`** |
-| **MQAR** OOD `rep_L384` (`6.1× T_train`) | `0.061 ± 0.023` | `0.255 ± 0.168` | `0.824 ± 0.011` | `0.784 ± 0.141` | **`0.915 ± 0.002`** |
-| **MQAR** OOD `motif2_L256` (`A B A B`) | `0.183 ± 0.024` | `0.538 ± 0.167` | `0.931 ± 0.003` | `0.417 ± 0.085` | **`0.941 ± 0.003`** |
-| **MQAR** OOD `nonrep_L256` (`4×` novel) | `0.210 ± 0.021` | `0.752 ± 0.135` | `0.949 ± 0.004` | `0.262 ± 0.145` | **`0.958 ± 0.002`** |
-| **KV-Overwrite** ID `rep` Acc (Stale Err) | `0.905` (`0.055`) | `0.908` (`0.053`) | `0.821` (`0.117`) | `0.927` (`0.027`) | **`0.931`** (**`0.032`**) |
-| **KV-Overwrite** OOD `rep_L256` Overwrite / Untouched | `0.177 / 0.018` | `0.494 / 0.439` | `0.693 / 0.787` | `0.579 / 0.748` | **`0.816 / 0.842`** |
-| **KV-Overwrite** OOD `U=24 nonrep` Overwrite (Stale Err) | `0.758` (`0.127`) | `0.842` (`0.098`) | `0.858` (`0.085`) | `0.571` (`0.345`) | **`0.865`** (**`0.084`**) |
-| **Semantic-Offset** OOD `dwell12` (`k ∈ {4,6,8}`) | `0.019 ± 0.003` | `0.019 ± 0.004` | `0.072 ± 0.008` | **`0.994 ± 0.003`** | **`0.992 ± 0.002`** |
+| **MQAR** OOD `rep_L256` | `0.179 ± 0.034` | `0.452 ± 0.227` | `0.861 ± 0.002` | `0.879 ± 0.068` | **`0.933 ± 0.009`** |
+| **MQAR** OOD `rep_L384` (`6.1× T_train`) | `0.061 ± 0.028` | `0.255 ± 0.206` | `0.824 ± 0.013` | `0.784 ± 0.173` | **`0.915 ± 0.003`** |
+| **MQAR** OOD `motif2_L256` (`A B A B`) | `0.183 ± 0.030` | `0.538 ± 0.205` | `0.931 ± 0.004` | `0.417 ± 0.104` | **`0.941 ± 0.004`** |
+| **MQAR** OOD `nonrep_L256` (`4×` novel) | `0.210 ± 0.026` | `0.752 ± 0.165` | `0.949 ± 0.004` | `0.262 ± 0.177` | **`0.958 ± 0.003`** |
+| **KV-Overwrite** ID `rep` Acc (Stale Err) | `0.905` (`0.055`) | `0.909` (`0.053`) | `0.821` (`0.117`) | `0.927` (`0.027`) | **`0.931`** (**`0.032`**) |
+| **KV-Overwrite** OOD `rep_L256` Overwrite / Untouched | `0.177 / 0.018` | `0.494 / 0.439` | `0.693 / 0.787` | `0.579 / 0.748` | **`0.816 / 0.841`** |
+| **KV-Overwrite** OOD `U=24 nonrep` Overwrite (Stale Err) | `0.758` (`0.127`) | `0.841` (`0.098`) | `0.858` (`0.085`) | `0.571` (`0.345`) | **`0.865`** (**`0.084`**) |
+| **Semantic-Offset** OOD `dwell12` (`k ∈ {4,6,8}`) | `0.019 ± 0.004` | `0.020 ± 0.005` | `0.072 ± 0.010` | **`0.994 ± 0.004`** | **`0.992 ± 0.003`** |
 
 ---
 

@@ -293,8 +293,7 @@ def generate_semantic_offset_batch(
         if fixed_dwell:
             dwells = np.full(n_states, max_dwell, dtype=np.int64)
         else:
-            # Each state gets >= 1 token, plus random partition of (total_tokens - n_states)
-            # capped by resampling / clipping to [1, max_dwell]
+            # Each state gets >= 1 token, plus random composition partition of (total_tokens - n_states)
             extra = _distribute_lengths(total_tokens - n_states, n_states, rng)
             dwells = 1 + extra
 
