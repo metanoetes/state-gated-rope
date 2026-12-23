@@ -214,6 +214,8 @@ def train_and_evaluate_bpe_arm(
     """Train one 12-layer BPE arm on FineWeb-Edu, run diagnostics, and run long-context probe."""
     torch.manual_seed(seed)
     np.random.seed(seed)
+    if device.startswith("cuda"):
+        torch.set_float32_matmul_precision("high")
     rng = np.random.default_rng(1000 + 31 * seed)
     use_bf16 = device.startswith("cuda") and torch.cuda.is_bf16_supported()
 
@@ -319,10 +321,18 @@ def train_and_evaluate_bpe_arm(
         raw_model, seq_len=seq_len, batch_size=max(2, micro_batch_size // 2), device=device, use_bf16=use_bf16
     )
     long_T = max(eval_seq_lengths)
-    tps_long_len = benchmark_throughput_tok_per_sec(
+    long_bs = max(1, (micro_batch_size * seq_len) // long_T)
+    tps_long_compiled = benchmark_throughput_tok_per_sec(
+        model_for_train,
+        seq_len=long_T,
+        batch_size=long_bs,
+        device=device,
+        use_bf16=use_bf16,
+    )
+    tps_long_eager = benchmark_throughput_tok_per_sec(
         raw_model,
         seq_len=long_T,
-        batch_size=max(1, (micro_batch_size * seq_len) // (2 * long_T)),
+        batch_size=max(1, long_bs // 2),
         device=device,
         use_bf16=use_bf16,
     )
@@ -406,8 +416,9 @@ def train_and_evaluate_bpe_arm(
         "lm_metrics": lm_metrics,
         "throughput": {
             f"tok_per_sec_T{seq_len}": tps_train_compiled,
+            f"tok_per_sec_T{long_T}": tps_long_compiled,
             f"eager_tok_per_sec_T{seq_len}": tps_train_eager,
-            f"tok_per_sec_T{long_T}": tps_long_len,
+            f"eager_tok_per_sec_T{long_T}": tps_long_eager,
         },
         "kv_long_context": kv_metrics,
         "clock_hierarchy": clock_diag,
@@ -427,12 +438,12 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
     t_keys = list(runs[0]["throughput"].keys())
     t_hdr = " | ".join(t_keys)
     t_align = "|".join(["---:"] * len(t_keys))
-    lines.append(f"| Arm | Params | d_ff | Val Loss (nats) | Val PPL | {t_hdr} |")
-    lines.append(f"|---|---:|---:|---:|---:|{t_align}|")
+    lines.append(f"| Arm | Seed | Params | d_ff | Val Loss (nats) | Val PPL | {t_hdr} |")
+    lines.append(f"|---|---:|---:|---:|---:|---:|{t_align}|")
     for r in runs:
         t_vals = " | ".join(f"{r['throughput'][k]:,.0f}" for k in t_keys)
         lines.append(
-            f"| `{r['arm']}` | {r['params']:,d} | {r['d_ff']} | "
+            f"| `{r['arm']}` | {r.get('seed', 0)} | {r['params']:,d} | {r['d_ff']} | "
             f"{r['lm_metrics']['val_loss_nats']:.4f} | {r['lm_metrics']['val_ppl']:.2f} | "
             f"{t_vals} |"
         )
@@ -440,21 +451,21 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
 
     lines.append("## 2. Real-Prose Long-Context KV-Overwrite Accuracy\n")
     kv_keys = [k for k in runs[0]["kv_long_context"].keys() if k.endswith("_acc")]
-    lines.append("| Arm | " + " | ".join(kv_keys) + " |")
+    lines.append("| Arm (Seed) | " + " | ".join(kv_keys) + " |")
     lines.append("|---|" + "|".join(["---:"] * len(kv_keys)) + "|")
     for r in runs:
         vals = " | ".join(f"{r['kv_long_context'][k]:.3f}" for k in kv_keys)
-        lines.append(f"| `{r['arm']}` | {vals} |")
+        lines.append(f"| `{r['arm']}` (s{r.get('seed', 0)}) | {vals} |")
     lines.append("")
 
     stale_keys = [k for k in runs[0]["kv_long_context"].keys() if k.endswith("_stale_err")]
     if stale_keys:
         lines.append("### Overwritten-Key Stale-Memory Error Rate (Lower is Better)\n")
-        lines.append("| Arm | " + " | ".join(stale_keys) + " |")
+        lines.append("| Arm (Seed) | " + " | ".join(stale_keys) + " |")
         lines.append("|---|" + "|".join(["---:"] * len(stale_keys)) + "|")
         for r in runs:
             vals = " | ".join(f"{r['kv_long_context'][k]:.3f}" for k in stale_keys)
-            lines.append(f"| `{r['arm']}` | {vals} |")
+            lines.append(f"| `{r['arm']}` (s{r.get('seed', 0)}) | {vals} |")
         lines.append("")
 
     lines.append("## 3. 12-Layer Clock Odometer Diagnostics\n")
@@ -463,7 +474,7 @@ def format_bpe_markdown_report(payload: Dict[str, Any]) -> str:
         if not ch.get("has_learned_gate"):
             continue
         lines.append(
-            f"### `{r['arm']}` — Non-degenerate layers: `{ch['non_degenerate_layers']}/{ch['n_layers']}` "
+            f"### `{r['arm']}` (seed={r.get('seed', 0)}) — Non-degenerate layers: `{ch['non_degenerate_layers']}/{ch['n_layers']}` "
             f"(`Gate B3 = {'PASS' if ch['gate_b3_pass'] else 'FAIL'}`)\n"
         )
         lines.append("| Layer | mean(g) | within_seq_std(g) | boundary_ratio | status |")
@@ -685,11 +696,15 @@ if HAS_MODAL:
         arms: str = "standard_rope,unary_gated_qk,flash_scalar_forget,v2_spiral_qkv",
         max_dollars: float = 24.0,
         seed: int = 0,
+        seeds: str = "",
+        job_specs: str = "",
+        out_tag: str = "",
         parallel: bool = True,
         steps_override: int = 0,
         probe_steps_override: int = 0,
     ) -> None:
         arm_list = [a.strip() for a in arms.split(",") if a.strip()]
+        seed_list = [int(s.strip()) for s in seeds.split(",") if s.strip()] if seeds.strip() else [seed]
         if mode == "smoke":
             steps, probe_steps = 60, 16
             train_toks, val_toks = 6_000_000, 1_000_000
@@ -711,38 +726,53 @@ if HAS_MODAL:
         if probe_steps_override > 0:
             probe_steps = probe_steps_override
 
+        if job_specs.strip():
+            jobs = []
+            for spec in job_specs.split(","):
+                spec = spec.strip()
+                if not spec:
+                    continue
+                a_name, s_str = spec.split(":")
+                jobs.append((a_name.strip(), int(s_str.strip())))
+            arm_list = list(dict.fromkeys(a for a, _ in jobs))
+            seed_list = list(dict.fromkeys(s for _, s in jobs))
+        else:
+            jobs = [(arm, sd) for sd in seed_list for arm in arm_list]
         max_total_gpu_sec = max_dollars / H100_RATE_PER_SEC
-        per_arm_cap_sec = max_total_gpu_sec / max(1, len(arm_list))
+        per_arm_cap_sec = max_total_gpu_sec / max(1, len(jobs))
 
         print(f"[1/2] Preparing FineWeb-Edu BPE shards on CPU Volume (mode={mode})...", flush=True)
         shard_info = prepare_fineweb_bpe_shards.remote(train_toks, val_toks)
         print(f"      Shard status: {shard_info}", flush=True)
 
+        tag = out_tag.strip() if out_tag.strip() else mode
         out_dir = Path("results")
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_json = out_dir / f"fineweb_124m_{mode}.json"
-        out_md = out_dir / f"fineweb_124m_{mode}.md"
+        out_json = out_dir / f"fineweb_124m_{tag}.json"
+        out_md = out_dir / f"fineweb_124m_{tag}.md"
 
         runs: List[Dict[str, Any]] = []
         spent_usd = 0.0
         t0 = time.time()
 
         print(
-            f"[2/2] Running {len(arm_list)} 124M arms on H100 "
-            f"(parallel={parallel}, hard cap=${max_dollars:.2f}, per-arm cap={per_arm_cap_sec/60:.1f} min)...",
+            f"[2/2] Running {len(jobs)} 124M jobs ({len(arm_list)} arms x {len(seed_list)} seeds) on H100 "
+            f"(parallel={parallel}, hard cap=${max_dollars:.2f}, per-job cap={per_arm_cap_sec/60:.1f} min)...",
             flush=True,
         )
-        if parallel and len(arm_list) > 1:
+        if parallel and len(jobs) > 1:
             call_args = [
-                (arm, shard_info, steps, probe_steps, per_arm_cap_sec, seed)
-                for arm in arm_list
+                (arm, shard_info, steps, probe_steps, per_arm_cap_sec, sd)
+                for (arm, sd) in jobs
             ]
             for res in run_h100_arm.starmap(call_args):
                 runs.append(res)
                 spent_usd += res["estimated_h100_usd"]
             final_payload = {
                 "mode": mode,
+                "tag": tag,
                 "arms": arm_list,
+                "seeds": seed_list,
                 "total_wall_sec": round(time.time() - t0, 2),
                 "estimated_total_usd": round(spent_usd, 3),
                 "runs": runs,
@@ -750,10 +780,10 @@ if HAS_MODAL:
             out_json.write_text(json.dumps(final_payload, indent=2))
             out_md.write_text(format_bpe_markdown_report(final_payload))
         else:
-            for arm in arm_list:
+            for arm, sd in jobs:
                 remaining_usd = max_dollars - spent_usd
                 if remaining_usd <= 0.50:
-                    print(f"[BUDGET GUARD] Stopping before {arm}; remaining budget ${remaining_usd:.2f}", flush=True)
+                    print(f"[BUDGET GUARD] Stopping before {arm} (seed={sd}); remaining budget ${remaining_usd:.2f}", flush=True)
                     break
                 rem_sec = min(per_arm_cap_sec, remaining_usd / H100_RATE_PER_SEC)
                 res = run_h100_arm.remote(
@@ -762,14 +792,16 @@ if HAS_MODAL:
                     steps=steps,
                     probe_steps=probe_steps,
                     max_arm_seconds=rem_sec,
-                    seed=seed,
+                    seed=sd,
                 )
                 runs.append(res)
                 spent_usd += res["estimated_h100_usd"]
 
                 partial_payload = {
                     "mode": mode,
+                    "tag": tag,
                     "arms": arm_list,
+                    "seeds": seed_list,
                     "total_wall_sec": round(time.time() - t0, 2),
                     "estimated_total_usd": round(spent_usd, 3),
                     "runs": runs,
@@ -808,7 +840,7 @@ def run_local_smoke() -> None:
     )
     runs = []
     t0 = time.time()
-    for arm in ("standard_rope", "v2_spiral_qkv", "v2_full_qkv"):
+    for arm in ("standard_rope", "v2_spiral_qkv", "v2_spiral_62_2", "v2_spiral_flex"):
         runs.append(
             train_and_evaluate_bpe_arm(
                 arm=arm,
