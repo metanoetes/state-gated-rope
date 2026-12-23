@@ -1,0 +1,70 @@
+{
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "wall_sec": 463.04,
+  "estimated_h100_usd": 0.552,
+  "triton_decode_vs_prefill_fp32_max_diff": 0.0007374,
+  "live_64k_single_layer": {
+    "seq_len": 65536,
+    "forward_ms": 111.61,
+    "peak_vram_gb": 1.81,
+    "final_clock_ticks": 43091.4,
+    "single_bf16_max_logit_err_nats": 9.2015,
+    "dekker_124_4_max_logit_err_nats": 0.019119
+  },
+  "models_1p3b_gqa": {
+    "standard_gqa_rope": {
+      "params": 1166379008,
+      "d_ff": 5504,
+      "train_T1024": {
+        "tok_per_sec": 73154.1,
+        "ms_per_iter": 111.98,
+        "peak_vram_gb": 16.26
+      },
+      "train_T4096": {
+        "tok_per_sec": 63288.3,
+        "ms_per_iter": 129.44,
+        "peak_vram_gb": 16.26
+      },
+      "train_T16384": {
+        "tok_per_sec": 43521.3,
+        "ms_per_iter": 376.46,
+        "peak_vram_gb": 30.31
+      },
+      "decode_kv4096_B1": {
+        "cudagraph_tok_per_sec": 490.4,
+        "cudagraph_ms_per_step": 2.039
+      },
+      "decode_kv4096_B32": {
+        "cudagraph_tok_per_sec": 7229.1,
+        "cudagraph_ms_per_step": 4.427
+      }
+    },
+    "helical_gqa_v21": {
+      "params": 1166379392,
+      "d_ff": 5488,
+      "train_T1024": {
+        "tok_per_sec": 68722.5,
+        "ms_per_iter": 119.2,
+        "peak_vram_gb": 17.74
+      },
+      "train_T4096": {
+        "tok_per_sec": 60193.4,
+        "ms_per_iter": 136.09,
+        "peak_vram_gb": 17.74
+      },
+      "train_T16384": {
+        "tok_per_sec": 42672.0,
+        "ms_per_iter": 383.95,
+        "peak_vram_gb": 33.28
+      },
+      "decode_kv4096_B1": {
+        "cudagraph_tok_per_sec": 474.6,
+        "cudagraph_ms_per_step": 2.107
+      },
+      "decode_kv4096_B32": {
+        "cudagraph_tok_per_sec": 7090.1,
+        "cudagraph_ms_per_step": 4.513
+      }
+    }
+  }
+}

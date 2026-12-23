@@ -1,0 +1,162 @@
+"""Unit tests for v2.1 GQA (`d_head = 128`) Helical State-Gated RoPE (`1.3B–70B` drop-in module)."""
+
+from __future__ import annotations
+
+import math
+
+import torch
+
+from state_gated_rope.gqa_v21 import (
+    GQAScaleConfig,
+    GQAScaleTransformer,
+    HelicalStateGatedGQA,
+    S_BF16_ANCHOR,
+    StandardRoPEGQA,
+    Z_SCALE_128,
+    compute_gqa_matched_dff,
+)
+
+
+def test_gqa_v21_param_matching_and_zero_dead_weights() -> None:
+    # 1. Exact 1.3B parameter budget check (< 0.01% spread, d_ff loses only 16 of 5504 units!)
+    cfg_1p3b = GQAScaleConfig()
+    dff_sgr = compute_gqa_matched_dff(cfg_1p3b, "helical_gqa_v21")
+    assert cfg_1p3b.base_d_ff - dff_sgr == 16  # 5504 -> 5488 (99.71% MLP retained!)
+
+    # 2. Mini GQA (d=512, H_q=4, H_kv=2, d_head=128) zero-dead-weight gradient flow check
+    torch.manual_seed(42)
+    cfg_mini = GQAScaleConfig(vocab_size=256, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=1024, d_gate=32)
+    m_std = GQAScaleTransformer(cfg_mini, arm="standard_gqa_rope")
+    m_sgr = GQAScaleTransformer(cfg_mini, arm="helical_gqa_v21")
+
+    spread = abs(m_sgr.count_parameters() - m_std.count_parameters()) / m_std.count_parameters()
+    assert spread < 0.002, f"Param spread too high: {spread}"
+
+    x = torch.randint(1, 250, (2, 48))
+    _, loss, diags = m_sgr(x, targets=x, return_diagnostics=True)
+    assert loss is not None and torch.isfinite(loss)
+    assert diags is not None and len(diags) == 2
+    loss.backward()
+
+    # Every single row of W_qkvu (including Q[0:124], K[0:124], V[0:128], U[0:32]) and eps_logit must receive non-zero grad!
+    for li, blk in enumerate(m_sgr.blocks):
+        attn = blk.attn
+        assert isinstance(attn, HelicalStateGatedGQA)
+        assert attn.qkvu.weight.grad is not None
+        row_grad_norms = attn.qkvu.weight.grad.norm(dim=-1)
+        assert (row_grad_norms > 0).all(), f"Layer {li} has dead W_qkvu rows!"
+        assert attn.eps_logit.grad is not None and (attn.eps_logit.grad.abs() > 0).all()
+        assert attn.spiral_eta.grad is not None and (attn.spiral_eta.grad.abs() > 0).all()
+
+
+def test_gqa_v21_kv_cache_prefill_decode_equivalence_and_floor_tick() -> None:
+    torch.manual_seed(77)
+    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=32)
+
+    seq = torch.randint(5, 120, (2, 36))
+    for arm in ("standard_gqa_rope", "helical_gqa_v21"):
+        m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
+        full_logits, _, _ = m(seq, targets=seq)
+
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=36, device="cpu", dtype=torch.float32)
+        pref = m.forward_with_kv_cache(seq[:, :14], cache, return_all_logits=True)
+        outs = [pref]
+        for t in range(14, 36):
+            outs.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False))
+        cat_logits = torch.cat(outs, dim=1)
+        max_diff = (full_logits - cat_logits).abs().max().item()
+        assert max_diff < 2e-5, f"{arm} KV-cache mismatch: {max_diff}"
+
+    # Verify learnable per-group floor eps_k breaks even BOS-free homogeneous prefix `a^10`!
+    m_sgr = GQAScaleTransformer(cfg_mini, arm="helical_gqa_v21").eval()
+    hom_no_bos = torch.full((1, 10), 42, dtype=torch.long)
+    l_hom, _, diags = m_sgr(hom_no_bos, targets=hom_no_bos, return_diagnostics=True)
+    assert diags is not None
+    # Even on pure repeated `a^10` with NO `<BOS>`, gate ticks stay >= eps_k > 0 and logits advance every step!
+    g_l0 = diags[0]["g"]
+    eps_l0 = diags[0]["eps"].view(1, 2, 1)
+    assert (g_l0 >= eps_l0 - 1e-6).all()
+    step_diffs = [(l_hom[0, t] - l_hom[0, t - 1]).abs().max().item() for t in range(1, 10)]
+    assert min(step_diffs) > 1e-4, f"Homogeneous prefix froze despite eps_k floor: {step_diffs}"
+
+
+def test_dekker_124_4_bf16_precision_at_64k_horizon() -> None:
+    """Prove 14-bit Dekker `124+4` eliminates the 7-bit `bf16` staircase cliff at `T = 65,536` (`64k` tokens)."""
+    t_idx = torch.arange(65000, 65536, dtype=torch.float32)  # tail of 64k window
+    lam = 0.035
+    clock = 0.45 * t_idx  # ~29,490 cumulative semantic ticks -> lam * C ~ 1,032!
+    exact_diff = -lam * (clock[-1] - clock)  # exact fp32 relative decay logits from query at t=65535
+
+    # 1. Single-bf16 (126+2 style) coordinates in bf16 -> fp32 dot product
+    s_single = 128.0 ** 0.25
+    q_single = (-lam * clock[-1:] * s_single).to(torch.bfloat16)
+    k_single = (lam * clock * s_single).to(torch.bfloat16)
+    s_b = torch.tensor(s_single, dtype=torch.bfloat16)
+    single_bf16_logit = (q_single.float() * s_b.float() + s_b.float() * k_single.float()) / math.sqrt(128.0)
+    single_err = (single_bf16_logit - exact_diff).abs().max().item()
+
+    # 2. v2.1 Dekker double-bf16 (124+4) coordinates in bf16 -> fp32 dot product
+    z_q = (lam * clock[-1:]) * Z_SCALE_128
+    z_q_hi = z_q.to(torch.bfloat16)
+    z_q_lo = (z_q - z_q_hi.float()).to(torch.bfloat16)
+
+    z_k = (lam * clock) * Z_SCALE_128
+    z_k_hi = z_k.to(torch.bfloat16)
+    z_k_lo = (z_k - z_k_hi.float()).to(torch.bfloat16)
+
+    s_a = torch.tensor(S_BF16_ANCHOR, dtype=torch.bfloat16)
+    dekker_bf16_logit = (
+        (-z_q_hi.float()) * s_a.float()
+        + s_a.float() * z_k_hi.float()
+        + (-z_q_lo.float()) * s_a.float()
+        + s_a.float() * z_k_lo.float()
+    ) / math.sqrt(128.0)
+    dekker_err = (dekker_bf16_logit - exact_diff).abs().max().item()
+
+    # Single bf16 suffers massive >2.0-nat staircase cliffs at 64k, while Dekker 124+4 stays < 0.02 nats (>100x sharper)!
+    assert single_err > 2.0, f"Expected single-bf16 staircase cliff >2 nats, got {single_err}"
+    assert dekker_err < 0.02, f"Dekker 124+4 error exceeded 0.02 nats at 64k: {dekker_err}"
+    assert single_err / max(1e-7, dekker_err) > 100.0
+
+
+def test_gqa_v21_analytical_backward_exactness() -> None:
+    """Verify custom-op backward matches pure PyTorch autograd reference to <1e-5 across QKV, clock, and lambdas."""
+    from state_gated_rope.gqa_v21 import (
+        _gqa_out_rotary_128_fwd_op,
+        _gqa_qkvu_124_4_fwd_op,
+        _pytorch_gqa_out_rotary_128_ref,
+        _pytorch_gqa_qkvu_124_4_ref,
+    )
+
+    torch.manual_seed(99)
+    B, T, Hq, Hkv = 2, 19, 4, 2
+    qkv_dim = 124 * Hq + 252 * Hkv
+    inv_freq = 1.0 / (10000.0 ** (torch.arange(0, 128, 2, dtype=torch.float32) / 128.0))
+
+    qkv1 = torch.randn(B, T, qkv_dim, requires_grad=True)
+    clk1 = (torch.rand(B, Hkv, T) * 10.0).requires_grad_(True)
+    lam1 = (torch.rand(Hkv) * 0.1 + 0.01).requires_grad_(True)
+
+    qkv2 = qkv1.detach().clone().requires_grad_(True)
+    clk2 = clk1.detach().clone().requires_grad_(True)
+    lam2 = lam1.detach().clone().requires_grad_(True)
+
+    dq_w = torch.randn(B, Hq, T, 128)
+    dk_w = torch.randn(B, Hkv, T, 128)
+    dv_w = torch.randn(B, Hkv, T, 128)
+    dy_w = torch.randn(B, T, Hq * 128)
+
+    q1, k1, v1 = _gqa_qkvu_124_4_fwd_op(qkv1, clk1, lam1, inv_freq, Hq, Hkv, True)
+    y1 = _gqa_out_rotary_128_fwd_op(q1, clk1, inv_freq)
+    loss1 = (q1 * dq_w).sum() + (k1 * dk_w).sum() + (v1 * dv_w).sum() + (y1 * dy_w).sum()
+    loss1.backward()
+
+    q2, k2, v2 = _pytorch_gqa_qkvu_124_4_ref(qkv2, clk2, lam2, inv_freq, Hq, Hkv, True)
+    y2 = _pytorch_gqa_out_rotary_128_ref(q2, clk2, inv_freq)
+    loss2 = (q2 * dq_w).sum() + (k2 * dk_w).sum() + (v2 * dv_w).sum() + (y2 * dy_w).sum()
+    loss2.backward()
+
+    assert (qkv1.grad - qkv2.grad).abs().max().item() < 1e-5
+    assert (clk1.grad - clk2.grad).abs().max().item() < 1e-4
+    assert (lam1.grad - lam2.grad).abs().max().item() < 1e-4
+

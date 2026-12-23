@@ -72,6 +72,27 @@ Full pre-registrations and results: [`PREREG.md`](PREREG.md) · [`PREREG_v2.md`]
 
 ---
 
+## 3. `v2.1` Drop-In `1.3B–70B` Grouped-Query Attention (`d_head = 128`) Module ([`state_gated_rope/gqa_v21.py`](state_gated_rope/gqa_v21.py), [`results/gqa_v21_1p3b_h100_bench.md`](results/gqa_v21_1p3b_h100_bench.md))
+
+`HelicalStateGatedGQA` packages all four scaling upgrades for Llama-3 / Qwen-2.5 GQA architectures (`d_head = 128`, `H_q : H_kv` KV-group clock sharing, single fused `W_qkvu` GEMM with `0` dead weights, learnable per-group syntactic/indentation floor $\epsilon_k$, `124 + 4 = 128` 14-bit Dekker double-`bf16` helical split, and a single-kernel `@triton.jit` `T = 1` KV-cache decode op):
+
+```python
+import torch
+from state_gated_rope import HelicalStateGatedGQA
+
+attn = HelicalStateGatedGQA(d_model=2048, n_heads=16, n_kv_heads=4, d_gate=32).cuda().bfloat16()
+x = torch.randn(2, 4096, 2048, device="cuda", dtype=torch.bfloat16)
+out, _ = attn(x)  # Unmodified Hopper cuDNN 9 FlashAttention-3 (enable_gqa=True)
+```
+
+| `1.2B` GQA (`24L, d=2048, GQA 16:4, d_head=128`, `1,166.38M` matched params) on H100 | `standard_gqa_rope` (`d_ff=5504`) | **`helical_gqa_v21` (`d_ff=5488`, `99.71%` MLP kept)** | Parity / Precision |
+|---|---:|---:|---:|
+| **Compiled `bf16` Training `T = 1,024` / `4,096` / `16,384` (`tok/s`)** | `73.2k / 63.3k / 43.5k` | **`68.7k / 60.2k / 42.7k`** | **`0.939× / 0.951× / 0.980×`** |
+| **Captured `CUDAGraph` `T = 1` Decode `B = 1` / `B = 32` (`KV = 4,096`, `tok/s`)** | `490.4` (`2.04 ms`) / `7,229.1` | **`474.6` (`2.11 ms`) / `7,090.1`** | **`0.968× / 0.981×`** |
+| **Live `T = 65,536` (`64k`) `bf16` Decay Logit Error (`126+2` single vs. `124+4` Dekker)** | `9.2015` nats (single-`bf16` cliff) | **`0.0191` nats** (`111.6 ms`, `1.81 GB` VRAM) | **`481×` sharper** |
+
+---
+
 ## Quickstart
 
 ### 1. Run Unit Tests & Synthetic Benchmarks

@@ -12,6 +12,13 @@ from bpe_124m import (
     fused_clock_rotary,
 )
 
+from .gqa_v21 import (
+    GQAScaleConfig,
+    GQAScaleTransformer,
+    HelicalStateGatedGQA,
+    StandardRoPEGQA,
+    compute_gqa_matched_dff,
+)
 from .layers import (
     CausalAttentionArm,
     EMANoveltyGate,
@@ -31,6 +38,11 @@ from .tasks import (
 )
 
 __all__ = [
+    "HelicalStateGatedGQA",
+    "StandardRoPEGQA",
+    "GQAScaleConfig",
+    "GQAScaleTransformer",
+    "compute_gqa_matched_dff",
     "ScaleLMConfig",
     "CausalBPETransformer",
     "ScaleAttentionArm",
