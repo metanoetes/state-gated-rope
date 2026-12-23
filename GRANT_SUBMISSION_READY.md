@@ -9,6 +9,7 @@ Ready-to-paste fields for **Prime Intellect Fast Compute Grants** and **Google T
 
 ## 2. Repository & Preprint Links
 - **GitHub Repository (MIT License):** `https://github.com/metanoetes/state-gated-rope`
+- **Compiled Preprint PDF (v0.2.0 Release):** `https://github.com/metanoetes/state-gated-rope/releases/download/v0.2.0/state_gated_rope.pdf`
 - **Full Manuscript & Figures:** `https://github.com/metanoetes/state-gated-rope/blob/main/PAPER.md` (`paper/main.tex`)
 - **Author Site:** `https://peterwei.org/state-gated-rope`
 
@@ -27,8 +28,9 @@ All code, fused `@triton.jit` custom PyTorch ops (`torch.compile`-compatible wit
    - `standard_rope` (`3` seeds): **`3.4861 ± 0.0034` nats (`PPL 32.66 ± 0.11`)** (**paired `Δ = -0.0332 ± 0.0048` nats**, `>10σ`)
    - Stateless `unary_gated_qk` (`3.4847`) and *FoX*-style `flash_scalar_forget` (`3.5000`, driven by the exact same EMA gate without rotary phase) both fail to improve perplexity.
    - Fused single-pass Triton rotary kernels + `bf16` TensorCore chunked EMA scan achieve **`440.7k tok/s` (`0.89×`) at $T=1024$** and **`359.1k–359.9k tok/s` (`0.90×`) at $T=4096$**, beating `standard_rope` in raw H100 wall-clock seconds (`3.5710` @ `650s` vs. `3.5988` @ `659s`).
-2. **Zero-Shot $4\times$ ($T_{\text{train}}=1024 \to T_{\text{eval}}=4096$) Real-Prose Extrapolation:**
-   - Reaches **`85.3% ± 2.3%` overwritten / `89.7% ± 6.1%` untouched** in `FineWeb-Edu` prose (`86.7% / 94.4%` boilerplate; `95.3%` untouched in `v2_spiral_qkv`), vs. `13.7% / 19.1%` for `standard_rope` and `55.9% / 22.7%` for `FoX` decay.
+2. **Zero-Shot $4\times$ ($T_{\text{train}}=1024 \to T_{\text{eval}}=4096$) Real-Prose Extrapolation (`11` H100 runs = `5.5B` tokens total):**
+   - **Unprobed Natural-Prose Perplexity (`Figure 4`, zero fine-tuning, zero NTK/YaRN scaling):** Cross-entropy *continues decreasing* past $T_{\text{train}} = 1024$ (`3.4656 → 3.4334` nats / **`PPL 31.0`** at $t = 3\text{k}..4\text{k}$ vs. **`PPL 390.0`** for `standard_rope`, `12.6×` lower perplexity) and stays flat at **`PPL 31.8 → 32.0` vs. `280.2`** across `128` contiguous single-document `4k+` articles (zero `EOT` resets).
+   - **KV-Overwrite & Retention at $T = 4096$:** Reaches **`85.3% ± 2.3%` overwritten / `89.7% ± 6.1%` untouched** in `FineWeb-Edu` prose (`86.7% / 94.4%` boilerplate; `95.3%` untouched in `v2_spiral_qkv`), vs. `13.7% / 19.1%` for `standard_rope` and `55.9% / 22.7%` for `FoX` decay.
 3. **Emergent 12-Layer Linguistic Clock Hierarchy:**
    - Across `36/36` layers, unsupervised clocks compress `~4×` across depth (`L0: 0.58` → `L7–L10: 0.13–0.15`) and fire **`1.53×–1.73×` harder** at clause/punctuation boundaries.
 
