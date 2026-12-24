@@ -22,15 +22,24 @@ def _banner(title: str) -> None:
 
 
 def gate_1_frozen_confirmatory_integrity() -> None:
-    _banner("Gate 1: Frozen Confirmatory Artifacts & Bit-Exact 124M Baselines vs origin/main")
+    _banner("Gate 1: Frozen Confirmatory Artifacts, Bit-Exact 124M & 350M/1.2B GQA Math Isomorphism vs origin/main")
+    frozen_paths = ["PREREG.md", "PREREG_v2.md", "PREREG_124M_BPE.md", "SCALING_PLAN_350M_1P3B.md", "results/"]
     dirty_frozen = subprocess.check_output(
-        ["git", "status", "--porcelain", "PREREG.md", "PREREG_v2.md", "PREREG_124M_BPE.md", "results/"],
+        ["git", "status", "--porcelain", *frozen_paths],
         cwd=REPO_ROOT,
         text=True,
     ).strip()
     if dirty_frozen:
-        raise AssertionError(f"Frozen confirmatory artifacts modified:\n{dirty_frozen}")
-    print("  [OK] PREREG.md, PREREG_v2.md, PREREG_124M_BPE.md, and results/* are clean.")
+        raise AssertionError(f"Frozen confirmatory artifacts modified in working tree:\n{dirty_frozen}")
+
+    committed_drift = subprocess.check_output(
+        ["git", "diff", "--name-status", "origin/main", "--", *frozen_paths],
+        cwd=REPO_ROOT,
+        text=True,
+    ).strip()
+    if committed_drift:
+        raise AssertionError(f"Frozen confirmatory artifacts diverged from origin/main:\n{committed_drift}")
+    print("  [OK] PREREG*.md, SCALING_PLAN_350M_1P3B.md, and results/* are 100% identical to origin/main.")
 
     old_bpe = subprocess.check_output(["git", "show", "origin/main:bpe_124m.py"], cwd=REPO_ROOT)
     driver = """
@@ -62,16 +71,97 @@ for arm in ARMS:
     }
 print(json.dumps(out))
 """
+    gqa_driver = """
+import json, torch
+import jax, jax.numpy as jnp
+from state_gated_rope.gqa_v21 import GQAScaleConfig, GQAScaleTransformer, HelicalStateGatedGQA
+from state_gated_rope.jax_gqa_v21 import jax_helical_gqa_forward, pytorch_helical_gqa_to_jax_params
+
+GQA_ARMS = ["standard_gqa_rope", "fox_dekker_gqa", "split_ema2_linear_gqa", "helical_gqa_v21"]
+torch.manual_seed(20261224)
+seq = torch.randint(5, 120, (2, 24))
+out = {}
+# 4 layers + n_kv_heads=4 exercises both L0-L1 EMA + L2-L3 linear clocks and all 4 role-split KV groups (hk=0..3)
+for arm in GQA_ARMS:
+    torch.manual_seed(99)
+    cfg = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=4, n_layers=4, base_d_ff=512, d_gate=16)
+    m = GQAScaleTransformer(cfg, arm=arm).train()
+    lg, loss, _ = m(seq, targets=seq)
+    loss.backward()
+    grad_vec = [p.grad.detach().double().flatten() for p in m.parameters() if p.grad is not None]
+    grad_flat = torch.cat(grad_vec)
+    m.eval()
+    with torch.no_grad():
+        cache = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p = m.forward_with_kv_cache(seq[:, :11], cache, return_all_logits=True)
+        d1 = m.forward_with_kv_cache(seq[:, 11:12], cache, return_all_logits=False)
+        d2 = m.forward_with_kv_cache(seq[:, 12:13], cache, return_all_logits=False)
+        kv_cat = torch.cat([p, d1, d2], dim=1)
+    out[arm] = {
+        "params": m.count_parameters(),
+        "loss": float(loss.detach().double().item()),
+        "logits": lg.detach().double().flatten()[::37].tolist(),
+        "kv_logits": kv_cat.double().flatten()[::19].tolist(),
+        "grad_norm": float(grad_flat.norm().item()),
+        "grad_slice": grad_flat[::4099].tolist(),
+    }
+
+# JAX Helical GQA forward + backward isomorphism probe
+torch.manual_seed(77)
+pt_attn = HelicalStateGatedGQA(d_model=512, n_heads=4, n_kv_heads=4, d_gate=16, clock_mode="ema").float()
+j_cfg, j_params = pytorch_helical_gqa_to_jax_params(pt_attn)
+x_j = jnp.asarray(torch.randn(2, 16, 512).numpy())
+val, grads = jax.value_and_grad(lambda p: jnp.sum(jax_helical_gqa_forward(j_cfg, p, x_j)[0] ** 2))(j_params)
+out["jax_helical_gqa"] = {
+    "val": float(val),
+    "w_qkvu_grad_norm": float(jnp.linalg.norm(grads["w_qkvu"])),
+}
+print(json.dumps(out))
+"""
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
+        archive_bytes = subprocess.check_output(["git", "archive", "origin/main", "state_gated_rope"], cwd=REPO_ROOT)
+        subprocess.run(["tar", "-x", "-C", str(td_p)], input=archive_bytes, check=True)
         (td_p / "bpe_origin.py").write_bytes(old_bpe)
-        (td_p / "state_gated_rope").symlink_to((REPO_ROOT / "state_gated_rope").resolve())
         ref = json.loads(subprocess.check_output([sys.executable, "-c", driver.replace("MODNAME", "bpe_origin")], cwd=td))
         cur = json.loads(subprocess.check_output([sys.executable, "-c", driver.replace("MODNAME", "bpe_124m")], cwd=REPO_ROOT))
+
+        (td_p / "gqa_probe.py").write_text(gqa_driver, encoding="utf-8")
+        gqa_ref = json.loads(subprocess.check_output([sys.executable, str(td_p / "gqa_probe.py")], cwd=td))
+        gqa_cur = json.loads(subprocess.check_output([sys.executable, "-c", gqa_driver], cwd=REPO_ROOT))
+
     for arm, r_val in ref.items():
         if r_val != cur[arm]:
             raise AssertionError(f"Drift detected on frozen 124M arm {arm!r}:\n  origin/main={r_val}\n  working={cur[arm]}")
     print(f"  [OK] All {len(ref)} published 124M arms have 0.0 drift vs origin/main.")
+
+    max_gqa_drift = 0.0
+    for arm in ("standard_gqa_rope", "fox_dekker_gqa", "split_ema2_linear_gqa", "helical_gqa_v21"):
+        r_g, c_g = gqa_ref[arm], gqa_cur[arm]
+        assert r_g["params"] == c_g["params"], f"GQA {arm} param count changed: {r_g['params']} -> {c_g['params']}"
+        diffs = [
+            abs(r_g["loss"] - c_g["loss"]),
+            abs(r_g["grad_norm"] - c_g["grad_norm"]),
+            *(abs(a - b) for a, b in zip(r_g["logits"], c_g["logits"])),
+            *(abs(a - b) for a, b in zip(r_g["kv_logits"], c_g["kv_logits"])),
+            *(abs(a - b) for a, b in zip(r_g["grad_slice"], c_g["grad_slice"])),
+        ]
+        arm_drift = max(diffs)
+        max_gqa_drift = max(max_gqa_drift, arm_drift)
+        if arm_drift >= 1e-5:
+            raise AssertionError(
+                f"Mathematical isomorphism broken on pre-registered GQA arm {arm!r}: max_drift={arm_drift:.3e} >= 1e-5"
+            )
+    jax_drift = max(
+        abs(gqa_ref["jax_helical_gqa"]["val"] - gqa_cur["jax_helical_gqa"]["val"]),
+        abs(gqa_ref["jax_helical_gqa"]["w_qkvu_grad_norm"] - gqa_cur["jax_helical_gqa"]["w_qkvu_grad_norm"]),
+    )
+    if jax_drift >= 1e-5:
+        raise AssertionError(f"JAX Helical GQA math isomorphism broken vs origin/main: drift={jax_drift:.3e} >= 1e-5")
+    print(
+        f"  [OK] All 4 pre-registered GQA arms + JAX port hold math isomorphism vs origin/main "
+        f"(PyTorch max_drift={max_gqa_drift:.2e}, JAX max_drift={jax_drift:.2e} < 1e-5)."
+    )
 
 
 def gate_2_scale_parity_and_doc_sync() -> None:
