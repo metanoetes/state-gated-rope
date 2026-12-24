@@ -77,6 +77,93 @@ def _gqa_sdpa(
     )
 
 
+def _validate_kv_cache_bounds(
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    batch_size: int,
+    seq_len: int,
+    start_pos: int,
+    pos_tensor: Optional[torch.Tensor],
+    fixed_kv_len: Optional[int],
+) -> int:
+    """Validate host-known KV-cache dimensions and slot bounds with zero GPU synchronization."""
+    max_cache_len = k_cache.shape[2]
+    if v_cache.shape[2] != max_cache_len:
+        raise ValueError(
+            f"k_cache max_seq_len ({max_cache_len}) must match v_cache max_seq_len ({v_cache.shape[2]})"
+        )
+    if pos_tensor is not None:
+        if seq_len != 1:
+            raise ValueError(f"pos_tensor is only supported for T == 1 decode, got T={seq_len}")
+        if pos_tensor.is_floating_point() or pos_tensor.is_complex() or pos_tensor.dtype == torch.bool:
+            raise ValueError(f"pos_tensor must have an integer dtype, got {pos_tensor.dtype}")
+        if pos_tensor.numel() not in (1, batch_size):
+            raise ValueError(f"pos_tensor must have numel() in {{1, B={batch_size}}}, got {pos_tensor.numel()}")
+    else:
+        if start_pos < 0 or start_pos + seq_len > max_cache_len:
+            raise ValueError(
+                f"KV-cache write range [{start_pos}, {start_pos + seq_len}) exceeds max_seq_len={max_cache_len}"
+            )
+    if fixed_kv_len is not None and not (1 <= fixed_kv_len <= max_cache_len):
+        raise ValueError(f"fixed_kv_len={fixed_kv_len} must be in [1, max_seq_len={max_cache_len}]")
+    return max_cache_len
+
+
+def _gqa_kv_decode_sdpa(
+    q_128: torch.Tensor,
+    k_cache: torch.Tensor,
+    v_cache: torch.Tensor,
+    start_pos: int,
+    pos_tensor: Optional[torch.Tensor],
+    fixed_kv_len: Optional[int],
+) -> torch.Tensor:
+    """Shared T == 1 KV-cache SDPA windowing & per-batch causal masking for GQA decode.
+
+    Windowing contract (T == 1, max_cache_len = k_cache.shape[2]):
+      (pos_tensor, fixed_kv_len)
+        ├── fixed_kv_len != None -> [:fixed_kv_len] + mask (arange(fixed_kv_len) <= pos_rhs), 0 host syncs (CUDAGraph-safe)
+        ├── pos_tensor != None   -> stream-capture guard + [:max(pos)+1] (mask=None if B==1 or uniform; <=pos_tensor if B>1)
+        └── both None            -> [:start_pos + 1] with attn_mask=None (0 host syncs, Flash-Decoding fast path)
+    """
+    max_cache_len = k_cache.shape[2]
+    device = q_128.device
+    if fixed_kv_len is not None:
+        p_rhs: Any = pos_tensor.to(device=device).view(-1, 1, 1, 1) if pos_tensor is not None else start_pos
+        mask_1 = torch.arange(fixed_kv_len, device=device).view(1, 1, 1, fixed_kv_len) <= p_rhs
+        return _gqa_sdpa(
+            q_128,
+            k_cache[:, :, :fixed_kv_len, :],
+            v_cache[:, :, :fixed_kv_len, :],
+            is_causal=False,
+            attn_mask=mask_1,
+        )
+    if pos_tensor is not None:
+        if device.type == "cuda" and torch.cuda.is_current_stream_capturing():
+            raise ValueError(
+                "CUDA stream capture (CUDAGraph) with pos_tensor requires fixed_kv_len so SDPA window shape stays static."
+            )
+        p_min = int(pos_tensor.min().item())
+        p_max = int(pos_tensor.max().item())
+        if p_min < 0 or p_max >= max_cache_len:
+            raise ValueError(
+                f"pos_tensor values [{p_min}, {p_max}] out of bounds for max_seq_len={max_cache_len}"
+            )
+        kv_end = p_max + 1
+        if pos_tensor.numel() > 1 and p_min != p_max:
+            p_rhs = pos_tensor.to(device=device).view(-1, 1, 1, 1)
+            mask_1 = torch.arange(kv_end, device=device).view(1, 1, 1, kv_end) <= p_rhs
+            return _gqa_sdpa(
+                q_128,
+                k_cache[:, :, :kv_end, :],
+                v_cache[:, :, :kv_end, :],
+                is_causal=False,
+                attn_mask=mask_1,
+            )
+        return _gqa_sdpa(q_128, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+    kv_end = start_pos + 1
+    return _gqa_sdpa(q_128, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+
+
 # ---------------------------------------------------------------------------
 # 1. Two-Level TensorCore Block-Chunked Causal EMA Scan (O(T) Memory)
 # ---------------------------------------------------------------------------
@@ -479,6 +566,7 @@ if HAS_TRITON:
         stride_kcache_b,
         stride_kcache_h,
         stride_kcache_t,
+        max_cache_len,
         H_KV: tl.constexpr,
         G: tl.constexpr,
         D_G: tl.constexpr,
@@ -498,6 +586,8 @@ if HAS_TRITON:
         hk = tl.program_id(1)
         H_Q: tl.constexpr = H_KV * G
         QKV_DIM: tl.constexpr = 124 * H_Q + 252 * H_KV
+        pos = tl.load(POS_ptr + (b if PER_BATCH_POS else 0)).to(tl.int64)
+        pos_ok = (pos >= 0) & (pos < max_cache_len)
 
         if FOX_CLOCK:
             g_raw = tl.load(QKVU_ptr + b * stride_qkvu_b + QKV_DIM + hk).to(tl.float32)
@@ -524,7 +614,7 @@ if HAS_TRITON:
             g_logit = tl.load(GAM_LOGIT_ptr + hk).to(tl.float32)
             gamma = max_gamma * tl.sigmoid(g_logit)
             s_new = gamma * s_prev + (1.0 - gamma) * u_f
-            tl.store(EMA_ptr + ema_base + offs_dg, s_new)
+            tl.store(EMA_ptr + ema_base + offs_dg, s_new, mask=(offs_dg < D_G) & pos_ok)
 
             # 2. Cosine novelty + role-split floor tick (eps_k == 0 for hk < N_ZERO_FLOOR) + cumulative clock update
             cos_sim = tl.sum(u_f * s_norm, axis=0)
@@ -541,7 +631,7 @@ if HAS_TRITON:
 
         clk_idx = b * H_KV + hk
         c_new = tl.load(CLK_ptr + clk_idx).to(tl.float32) + g
-        tl.store(CLK_ptr + clk_idx, c_new)
+        tl.store(CLK_ptr + clk_idx, c_new, mask=pos_ok)
         tl.store(STEP_CLK_ptr + clk_idx, c_new)
 
         # 3. SFU rotary trig (skipped for FoX) & 14-bit Dekker coordinates
@@ -568,8 +658,8 @@ if HAS_TRITON:
             z_lo = 0.0
         z_pair = tl.where(is_hi_pair, z_hi, z_lo)
 
-        # 4. Rotate K (124+4) and V (128, -phi) directly into KV cache at POS_ptr
-        pos = tl.load(POS_ptr + (b if PER_BATCH_POS else 0)).to(tl.int64)
+        # 4. Rotate K (124+4) and V (128, -phi) directly into KV cache at POS_ptr (bounds-masked against max_cache_len)
+        valid_pos = (offs_p < 64) & pos_ok
         p2 = 2 * offs_p
         row_in = b * stride_qkvu_b
         kv_cache_off = b * stride_kcache_b + hk * stride_kcache_h + pos * stride_kcache_t + p2
@@ -577,14 +667,14 @@ if HAS_TRITON:
         k_in = row_in + (124 * H_Q + hk * 124) + p2
         k0 = tl.load(QKVU_ptr + k_in, mask=is_content_qk, other=0.0).to(tl.float32)
         k1 = tl.load(QKVU_ptr + k_in + 1, mask=is_content_qk, other=0.0).to(tl.float32)
-        tl.store(KCACHE_ptr + kv_cache_off, tl.where(is_content_qk, k0 * cos_p - k1 * sin_p, s_bf16))
-        tl.store(KCACHE_ptr + kv_cache_off + 1, tl.where(is_content_qk, k0 * sin_p + k1 * cos_p, z_pair))
+        tl.store(KCACHE_ptr + kv_cache_off, tl.where(is_content_qk, k0 * cos_p - k1 * sin_p, s_bf16), mask=valid_pos)
+        tl.store(KCACHE_ptr + kv_cache_off + 1, tl.where(is_content_qk, k0 * sin_p + k1 * cos_p, z_pair), mask=valid_pos)
 
         v_in = row_in + (124 * (H_Q + H_KV) + hk * 128) + p2
         v0 = tl.load(QKVU_ptr + v_in).to(tl.float32)
         v1 = tl.load(QKVU_ptr + v_in + 1).to(tl.float32)
-        tl.store(VCACHE_ptr + kv_cache_off, v0 * cos_p + v1 * sin_p)
-        tl.store(VCACHE_ptr + kv_cache_off + 1, -v0 * sin_p + v1 * cos_p)
+        tl.store(VCACHE_ptr + kv_cache_off, v0 * cos_p + v1 * sin_p, mask=valid_pos)
+        tl.store(VCACHE_ptr + kv_cache_off + 1, -v0 * sin_p + v1 * cos_p, mask=valid_pos)
 
         # 5. Rotate all G Query heads in this KV group into Q_OUT (B, H_Q, 1, 128)
         for g_i in tl.static_range(G):
@@ -717,6 +807,7 @@ if HAS_TRITON:
         stride_kcache_b,
         stride_kcache_h,
         stride_kcache_t,
+        max_cache_len,
         H_KV: tl.constexpr,
         G: tl.constexpr,
         PER_BATCH_POS: tl.constexpr,
@@ -728,6 +819,7 @@ if HAS_TRITON:
 
         pos = tl.load(POS_ptr + (b if PER_BATCH_POS else 0)).to(tl.int64)
         offs_p = tl.arange(0, 64)
+        valid_pos = (offs_p < 64) & (pos >= 0) & (pos < max_cache_len)
         freq = tl.load(F_ptr + offs_p).to(tl.float32)
         phi = pos.to(tl.float32) * freq
         cos_p = tl.cos(phi)
@@ -740,12 +832,12 @@ if HAS_TRITON:
         k_in = row_in + (128 * H_Q + hk * 128) + p2
         k0 = tl.load(QKV_ptr + k_in).to(tl.float32)
         k1 = tl.load(QKV_ptr + k_in + 1).to(tl.float32)
-        tl.store(KCACHE_ptr + kv_off, k0 * cos_p - k1 * sin_p)
-        tl.store(KCACHE_ptr + kv_off + 1, k0 * sin_p + k1 * cos_p)
+        tl.store(KCACHE_ptr + kv_off, k0 * cos_p - k1 * sin_p, mask=valid_pos)
+        tl.store(KCACHE_ptr + kv_off + 1, k0 * sin_p + k1 * cos_p, mask=valid_pos)
 
         v_in = row_in + (128 * (H_Q + H_KV) + hk * 128) + p2
-        tl.store(VCACHE_ptr + kv_off, tl.load(QKV_ptr + v_in))
-        tl.store(VCACHE_ptr + kv_off + 1, tl.load(QKV_ptr + v_in + 1))
+        tl.store(VCACHE_ptr + kv_off, tl.load(QKV_ptr + v_in), mask=valid_pos)
+        tl.store(VCACHE_ptr + kv_off + 1, tl.load(QKV_ptr + v_in + 1), mask=valid_pos)
 
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
@@ -1517,8 +1609,7 @@ class HelicalStateGatedGQA(nn.Module):
         if self.split_bf16 and x.dtype == torch.float16:
             raise ValueError("Dekker 124+4 helical coordinates require bf16 or fp32 (fp16 overflows above 65,504).")
         B, T, _ = x.shape
-        if pos_tensor is not None and pos_tensor.numel() not in (1, B):
-            raise ValueError(f"pos_tensor must have numel() in {{1, B={B}}}, got {pos_tensor.numel()}")
+        max_cache_len = _validate_kv_cache_bounds(k_cache, v_cache, B, T, start_pos, pos_tensor, fixed_kv_len)
         qkvu = self.qkvu(x)
         is_fox = self.clock_mode == "fox"
         is_linear = self.clock_mode == "linear"
@@ -1530,11 +1621,12 @@ class HelicalStateGatedGQA(nn.Module):
                 assert ema_state is not None and ema_state.is_contiguous(), "ema_state must be contiguous"
             assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkvu_c = qkvu.contiguous()
-            pos_dev = (
-                pos_tensor.contiguous()
-                if pos_tensor is not None
-                else torch.tensor([start_pos], device=x.device, dtype=torch.int64)
-            )
+            if pos_tensor is not None:
+                if pos_tensor.device != x.device and torch.cuda.is_current_stream_capturing():
+                    raise ValueError("pos_tensor must already reside on CUDA device during CUDA stream capture.")
+                pos_dev = pos_tensor.to(device=x.device, dtype=torch.int64).contiguous()
+            else:
+                pos_dev = torch.tensor([start_pos], device=x.device, dtype=torch.int64)
             per_batch_pos = pos_dev.numel() == B and B > 1
             eff_split = bool(self.split_bf16 and qkvu_c.dtype == torch.bfloat16)
             q_out = torch.empty((B, self.n_heads, 1, 128), device=x.device, dtype=qkvu_c.dtype)
@@ -1562,6 +1654,7 @@ class HelicalStateGatedGQA(nn.Module):
                 k_cache.stride(0),
                 k_cache.stride(1),
                 k_cache.stride(2),
+                max_cache_len,
                 H_KV=self.n_kv_heads,
                 G=self.group_size,
                 D_G=1 if (is_linear or is_fox) else self.d_gate,
@@ -1576,20 +1669,31 @@ class HelicalStateGatedGQA(nn.Module):
                 z_scale=Z_SCALE_128,
                 SPLIT_BF16=eff_split,
             )
-            if fixed_kv_len is not None:
-                kv_end = fixed_kv_len
-                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= pos_dev.view(-1, 1, 1, 1)
-                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
-            else:
-                kv_end = start_pos + 1
-                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            attn_out = _gqa_kv_decode_sdpa(
+                q_out, k_cache, v_cache, start_pos, pos_dev if pos_tensor is not None else None, fixed_kv_len
+            )
             if is_rotary:
                 out_btd = _gqa_out_rotary_128_fwd_op(attn_out, step_clock, self.inv_freq.float())
             else:
                 out_btd = attn_out.transpose(1, 2).contiguous().view(B, 1, self.d_model)
             return self.o_proj(out_btd)
 
-        # Prefill (T >= 1) or CPU fallback
+        # Prefill (T >= 1) or CPU fallback: validate any pos_tensor slots BEFORE mutating ema_state / cum_clock / k_cache
+        per_batch_write: Optional[List[int]] = None
+        write_pos = start_pos
+        if T == 1 and pos_tensor is not None:
+            if pos_tensor.numel() == B and B > 1:
+                per_batch_write = [int(pos_tensor[bi].item()) for bi in range(B)]
+                for bi, pi in enumerate(per_batch_write):
+                    if not (0 <= pi < max_cache_len):
+                        raise ValueError(f"pos_tensor[{bi}]={pi} out of bounds for max_seq_len={max_cache_len}")
+            else:
+                write_pos = int(pos_tensor.item())
+                if not (0 <= write_pos < max_cache_len):
+                    raise ValueError(
+                        f"KV-cache write range [{write_pos}, {write_pos + 1}) exceeds max_seq_len={max_cache_len}"
+                    )
+
         end_pos = start_pos + T
         qkv_part, u_raw = qkvu.split([self.qkv_dim, self.u_dim], dim=-1)
         g, new_ema = self._compute_clock(u_raw, prev_state=None if (start_pos == 0 and T > 1) else ema_state)
@@ -1602,26 +1706,18 @@ class HelicalStateGatedGQA(nn.Module):
         q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
             qkv_part, clock_step, self.get_lambdas(), self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
         )
-        if T == 1 and pos_tensor is not None and pos_tensor.numel() == B and B > 1:
-            for bi in range(B):
-                pi = int(pos_tensor[bi].item())
+        if per_batch_write is not None:
+            for bi, pi in enumerate(per_batch_write):
                 k_cache[bi, :, pi : pi + 1, :] = k_128[bi]
                 v_cache[bi, :, pi : pi + 1, :] = v_128[bi]
         else:
-            write_pos = int(pos_tensor.item()) if (T == 1 and pos_tensor is not None) else start_pos
             k_cache[:, :, write_pos : write_pos + T, :] = k_128
             v_cache[:, :, write_pos : write_pos + T, :] = v_128
 
         if start_pos == 0 and T > 1:
             attn_out = _gqa_sdpa(q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
         elif T == 1:
-            if fixed_kv_len is not None:
-                kv_end = fixed_kv_len
-                p_rhs = pos_tensor.view(-1, 1, 1, 1) if pos_tensor is not None else (end_pos - 1)
-                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= p_rhs
-                attn_out = _gqa_sdpa(q_128, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
-            else:
-                attn_out = _gqa_sdpa(q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False)
+            attn_out = _gqa_kv_decode_sdpa(q_128, k_cache, v_cache, start_pos, pos_tensor, fixed_kv_len)
         else:
             q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
             k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
@@ -1646,7 +1742,7 @@ class StandardRoPEGQA(nn.Module):
         rope_base: float = 500_000.0,
     ) -> None:
         super().__init__()
-        assert d_model // n_heads == 128 and n_heads % n_kv_heads == 0
+        assert d_model % n_heads == 0 and d_model // n_heads == 128 and n_heads % n_kv_heads == 0
         self.d_model = d_model
         self.n_heads = n_heads
         self.n_kv_heads = n_kv_heads
@@ -1683,17 +1779,17 @@ class StandardRoPEGQA(nn.Module):
         fixed_kv_len: Optional[int] = None,
     ) -> torch.Tensor:
         B, T, D = x.shape
-        if pos_tensor is not None and pos_tensor.numel() not in (1, B):
-            raise ValueError(f"pos_tensor must have numel() in {{1, B={B}}}, got {pos_tensor.numel()}")
+        max_cache_len = _validate_kv_cache_bounds(k_cache, v_cache, B, T, start_pos, pos_tensor, fixed_kv_len)
         qkv = self.qkv(x)
         if T == 1 and HAS_TRITON and x.is_cuda:
             assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkv_c = qkv.contiguous()
-            pos_dev = (
-                pos_tensor.contiguous()
-                if pos_tensor is not None
-                else torch.tensor([start_pos], device=x.device, dtype=torch.int64)
-            )
+            if pos_tensor is not None:
+                if pos_tensor.device != x.device and torch.cuda.is_current_stream_capturing():
+                    raise ValueError("pos_tensor must already reside on CUDA device during CUDA stream capture.")
+                pos_dev = pos_tensor.to(device=x.device, dtype=torch.int64).contiguous()
+            else:
+                pos_dev = torch.tensor([start_pos], device=x.device, dtype=torch.int64)
             per_batch_pos = pos_dev.numel() == B and B > 1
             q_out = torch.empty((B, self.n_heads, 1, 128), device=x.device, dtype=qkv_c.dtype)
             _std_gqa_decode_step_128_kernel[(B, self.n_kv_heads)](
@@ -1707,18 +1803,30 @@ class StandardRoPEGQA(nn.Module):
                 k_cache.stride(0),
                 k_cache.stride(1),
                 k_cache.stride(2),
+                max_cache_len,
                 H_KV=self.n_kv_heads,
                 G=self.group_size,
                 PER_BATCH_POS=per_batch_pos,
             )
-            if fixed_kv_len is not None:
-                kv_end = fixed_kv_len
-                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= pos_dev.view(-1, 1, 1, 1)
-                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], attn_mask=mask_1, is_causal=False)
-            else:
-                kv_end = start_pos + 1
-                attn_out = _gqa_sdpa(q_out, k_cache[:, :, :kv_end, :], v_cache[:, :, :kv_end, :], is_causal=False)
+            attn_out = _gqa_kv_decode_sdpa(
+                q_out, k_cache, v_cache, start_pos, pos_dev if pos_tensor is not None else None, fixed_kv_len
+            )
             return self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, 1, D))
+
+        per_batch_write: Optional[List[int]] = None
+        write_pos = start_pos
+        if T == 1 and pos_tensor is not None:
+            if pos_tensor.numel() == B and B > 1:
+                per_batch_write = [int(pos_tensor[bi].item()) for bi in range(B)]
+                for bi, pi in enumerate(per_batch_write):
+                    if not (0 <= pi < max_cache_len):
+                        raise ValueError(f"pos_tensor[{bi}]={pi} out of bounds for max_seq_len={max_cache_len}")
+            else:
+                write_pos = int(pos_tensor.item())
+                if not (0 <= write_pos < max_cache_len):
+                    raise ValueError(
+                        f"KV-cache write range [{write_pos}, {write_pos + 1}) exceeds max_seq_len={max_cache_len}"
+                    )
 
         end_pos = start_pos + T
         q_r, k_r, v_r = qkv.split([128 * self.n_heads, 128 * self.n_kv_heads, 128 * self.n_kv_heads], dim=-1)
@@ -1735,25 +1843,17 @@ class StandardRoPEGQA(nn.Module):
         q_rot = torch.stack([qf[..., 0] * cos_p - qf[..., 1] * sin_p, qf[..., 0] * sin_p + qf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
         k_rot = torch.stack([kf[..., 0] * cos_p - kf[..., 1] * sin_p, kf[..., 0] * sin_p + kf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
         v_t = v_r.view(B, T, self.n_kv_heads, 128).transpose(1, 2)
-        if T == 1 and pos_tensor is not None and pos_tensor.numel() == B and B > 1:
-            for bi in range(B):
-                pi = int(pos_tensor[bi].item())
+        if per_batch_write is not None:
+            for bi, pi in enumerate(per_batch_write):
                 k_cache[bi, :, pi : pi + 1, :] = k_rot[bi]
                 v_cache[bi, :, pi : pi + 1, :] = v_t[bi]
         else:
-            write_pos = int(pos_tensor.item()) if (T == 1 and pos_tensor is not None) else start_pos
             k_cache[:, :, write_pos : write_pos + T, :] = k_rot
             v_cache[:, :, write_pos : write_pos + T, :] = v_t
         if start_pos == 0 and T > 1:
             attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
         elif T == 1:
-            if fixed_kv_len is not None:
-                kv_end = fixed_kv_len
-                p_rhs = pos_tensor.view(-1, 1, 1, 1) if pos_tensor is not None else (end_pos - 1)
-                mask_1 = torch.arange(kv_end, device=x.device).view(1, 1, 1, kv_end) <= p_rhs
-                attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :kv_end, :], v_cache[:, :, :end_pos if fixed_kv_len is None else kv_end, :], attn_mask=mask_1, is_causal=False)
-            else:
-                attn_out = _gqa_sdpa(q_rot, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False)
+            attn_out = _gqa_kv_decode_sdpa(q_rot, k_cache, v_cache, start_pos, pos_tensor, fixed_kv_len)
         else:
             q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
             k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)

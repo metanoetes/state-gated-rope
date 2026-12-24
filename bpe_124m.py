@@ -2089,13 +2089,13 @@ class ScaleAttentionArm(nn.Module):
             k = qkv[:, :, 1].transpose(1, 2)
             v = qkv[:, :, 2].transpose(1, 2)
             if self.rope_scaling_mode in ("true_dynamic_ntk", "true_dynamic_yarn"):
-                angles, mscale_t = self._dynamic_standard_angles_and_mscale(start_pos, end_pos, x.device)
+                angles, mscale_t = self._dynamic_standard_angles_and_mscale(start_pos, T, x.device)
                 cos, sin = torch.cos(angles), torch.sin(angles)
                 ms = mscale_t.to(q.dtype)
                 q_rot = apply_rotary_pre_cast(q, cos.to(q.dtype), sin.to(q.dtype)) * ms
                 k_rot = apply_rotary_pre_cast(k, cos.to(k.dtype), sin.to(k.dtype)) * ms
             else:
-                eff_freq, mscale = self._scaled_standard_inv_freq(end_pos)
+                eff_freq, mscale = self._scaled_standard_inv_freq(max(end_pos, k_cache.shape[2]))
                 if HAS_TRITON and x.is_cuda:
                     pos_clock = (
                         torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32)

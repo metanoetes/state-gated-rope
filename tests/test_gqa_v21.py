@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import pytest
 import torch
 
 from state_gated_rope.gqa_v21 import (
@@ -236,5 +237,118 @@ def test_gqa_v21_chunked_continuation_prefill_fixed_kv_len_and_gamma_coindexing(
         cat_logits = torch.cat(outs, dim=1)
         max_diff = (full_logits - cat_logits).abs().max().item()
         assert max_diff < 2e-5, f"{arm} multi-chunk prefill / fixed_kv_len mismatch: {max_diff}"
+
+
+def test_gqa_v21_pos_tensor_eager_and_heterogeneous_batch() -> None:
+    """Verify pos_tensor decode with fixed_kv_len=None for multi-step B=1 and heterogeneous B=2 with dirty cache slots."""
+    torch.manual_seed(2026)
+    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=32)
+    seq = torch.randint(5, 120, (2, 20))
+
+    for arm in ("standard_gqa_rope", "helical_gqa_v21", "split_ema2_linear_gqa"):
+        m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
+        full_0, _, _ = m(seq[0:1], targets=seq[0:1])
+        full_1, _, _ = m(seq[1:2], targets=seq[1:2])
+
+        # 1. Multi-step B=1 decode driven exclusively by pos_tensor (fixed_kv_len=None, cache["pos"] stays at 10)
+        cache_b1 = m.init_kv_cache(batch_size=1, max_seq_len=24, device="cpu", dtype=torch.float32)
+        for li in range(cfg_mini.n_layers):
+            cache_b1["k"][li].fill_(11.25)
+            cache_b1["v"][li].fill_(-6.5)
+        pref_b1 = m.forward_with_kv_cache(seq[0:1, :10], cache_b1, return_all_logits=True)
+        steps_b1 = [pref_b1]
+        for t in range(10, 18):
+            steps_b1.append(
+                m.forward_with_kv_cache(seq[0:1, t : t + 1], cache_b1, pos_tensor=torch.tensor([t]), fixed_kv_len=None)
+            )
+        cat_b1 = torch.cat(steps_b1, dim=1)
+        assert (full_0[:, :18, :] - cat_b1).abs().max().item() < 2e-5, f"{arm} multi-step pos_tensor mismatch"
+
+        # 2. Heterogeneous B=2 per-batch pos_tensor ([8, 14]) with poisoned unwritten cache slots and fixed_kv_len=None
+        c0 = m.init_kv_cache(batch_size=1, max_seq_len=24, device="cpu", dtype=torch.float32)
+        c1 = m.init_kv_cache(batch_size=1, max_seq_len=24, device="cpu", dtype=torch.float32)
+        _ = m.forward_with_kv_cache(seq[0:1, :8], c0)
+        _ = m.forward_with_kv_cache(seq[1:2, :14], c1)
+
+        cache_b2 = m.init_kv_cache(batch_size=2, max_seq_len=24, device="cpu", dtype=torch.float32)
+        for li in range(cfg_mini.n_layers):
+            cache_b2["k"][li].fill_(99.0)
+            cache_b2["v"][li].fill_(-99.0)
+            cache_b2["k"][li][0, :, :8, :] = c0["k"][li][0, :, :8, :]
+            cache_b2["v"][li][0, :, :8, :] = c0["v"][li][0, :, :8, :]
+            cache_b2["k"][li][1, :, :14, :] = c1["k"][li][0, :, :14, :]
+            cache_b2["v"][li][1, :, :14, :] = c1["v"][li][0, :, :14, :]
+            if cache_b2["ema"][li] is not None:
+                cache_b2["ema"][li][0] = c0["ema"][li][0]
+                cache_b2["ema"][li][1] = c1["ema"][li][0]
+            if cache_b2["clock"][li] is not None:
+                cache_b2["clock"][li][0] = c0["clock"][li][0]
+                cache_b2["clock"][li][1] = c1["clock"][li][0]
+
+        tok_step = torch.cat([seq[0:1, 8:9], seq[1:2, 14:15]], dim=0)
+        out_b2 = m.forward_with_kv_cache(tok_step, cache_b2, pos_tensor=torch.tensor([8, 14]), fixed_kv_len=None)
+        assert (out_b2[0:1] - full_0[:, 8:9, :]).abs().max().item() < 2e-5, f"{arm} row 0 heterogeneous pos_tensor mismatch"
+        assert (out_b2[1:2] - full_1[:, 14:15, :]).abs().max().item() < 2e-5, f"{arm} row 1 heterogeneous pos_tensor mismatch"
+
+
+def test_gqa_v21_kv_cache_bounds_and_dtype_guards() -> None:
+    """Verify explicit ValueError guards on KV-cache overflow, invalid pos_tensor/fixed_kv_len, and fp16 input."""
+    cfg_mini = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=32)
+    tok1 = torch.randint(5, 100, (2, 1))
+    tok8 = torch.randint(5, 100, (2, 8))
+
+    for arm in ("standard_gqa_rope", "helical_gqa_v21"):
+        m = GQAScaleTransformer(cfg_mini, arm=arm).eval()
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=6, device="cpu", dtype=torch.float32)
+
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok8, cache)
+
+        cache["pos"] = -1
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok1, cache)
+
+        cache["pos"] = 6
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok1, cache)
+
+        cache["pos"] = 0
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([6]))
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([-1]))
+        with pytest.raises(ValueError, match="max_seq_len"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([1, 6]))
+        # Atomic failure guarantee: rejected out-of-bounds calls must leave k_cache, ema, and clock untouched!
+        for li in range(cfg_mini.n_layers):
+            assert cache["k"][li].abs().max().item() == 0.0
+            if cache["ema"][li] is not None:
+                assert cache["ema"][li].abs().max().item() == 0.0
+            if cache["clock"][li] is not None:
+                assert cache["clock"][li].abs().max().item() == 0.0
+        with pytest.raises(ValueError, match="fixed_kv_len"):
+            m.forward_with_kv_cache(tok1, cache, fixed_kv_len=7)
+        with pytest.raises(ValueError, match="fixed_kv_len"):
+            m.forward_with_kv_cache(tok1, cache, fixed_kv_len=0)
+        with pytest.raises(ValueError, match="numel"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([0, 1, 2]))
+        with pytest.raises(ValueError, match="integer dtype"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([0.0]))
+        with pytest.raises(ValueError, match="integer dtype"):
+            m.forward_with_kv_cache(tok1, cache, pos_tensor=torch.tensor([True]))
+        with pytest.raises(ValueError, match="T == 1"):
+            m.forward_with_kv_cache(tok8[:, :2], cache, pos_tensor=torch.tensor([0]))
+
+    layer_fp16 = HelicalStateGatedGQA(d_model=512, n_heads=4, n_kv_heads=2, d_gate=32, split_bf16=True).half()
+    x_fp16 = torch.randn(1, 4, 512, dtype=torch.float16)
+    with pytest.raises(ValueError, match="bf16 or fp32"):
+        layer_fp16(x_fp16)
+    k_fp16 = torch.zeros(1, 2, 8, 128, dtype=torch.float16)
+    v_fp16 = torch.zeros(1, 2, 8, 128, dtype=torch.float16)
+    ema_f32 = torch.zeros(1, 2, 32, dtype=torch.float32)
+    clk_f32 = torch.zeros(1, 2, dtype=torch.float32)
+    with pytest.raises(ValueError, match="bf16 or fp32"):
+        layer_fp16.forward_with_kv_cache(x_fp16[:, :1, :], k_fp16, v_fp16, 0, ema_f32, clk_f32)
+
 
 

@@ -274,3 +274,111 @@ def test_dekker_60_4_gradcheck_bf16_precision_and_zero_dead_weights() -> None:
             if hasattr(blk.attn, "ones_lambda") and blk.attn.ones_lambda is not None:
                 assert blk.attn.ones_lambda.dtype == torch.float32
 
+
+def test_standard_rope_scaling_modes_kv_cache_equivalence() -> None:
+    """Verify prefill + chunked continuation + T=1 KV-cache decode matches forward() under all 4 YaRN/NTK scaling modes."""
+    torch.manual_seed(505)
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=3, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    seq = torch.randint(5, 120, (2, 32))
+
+    for scale_mode in ("true_dynamic_yarn", "true_dynamic_ntk", "yarn", "dynamic_ntk"):
+        m = CausalBPETransformer(cfg_mini, arm="standard_rope").eval()
+        m.set_rope_scaling(scale_mode, orig_max_len=16)
+        full_logits, _, _ = m(seq, targets=seq)
+
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=32, device="cpu", dtype=torch.float32)
+        p1 = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
+        p2 = m.forward_with_kv_cache(seq[:, 10:16], cache, return_all_logits=True)
+        steps = [p1, p2]
+        for t in range(16, 32):
+            steps.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False))
+        cat_logits = torch.cat(steps, dim=1)
+        max_diff = (full_logits - cat_logits).abs().max().item()
+        assert max_diff < 1e-5, f"KV-cache scaling mismatch on {scale_mode}: {max_diff}"
+
+
+def test_decisive_closure_bpe_indentation_and_frozen_clock_zero_drift() -> None:
+    """Headless verification of GPT-2 BPE merged-space Python indentation stratification & 0.0-drift frozen-clock probe."""
+    from modal_decisive_closure import (
+        NEW_UNIFIED_ARMS,
+        build_bpe_indentation_tables,
+        run_frozen_clock_probe_and_long_kv_eval,
+        stratify_code_losses_numpy,
+    )
+
+    vocab = {
+        0: "def",
+        1: " solve",
+        2: "(items):",
+        3: "\n",
+        4: " ",
+        5: " out",
+        6: " = []",
+        7: " for",
+        8: " x",
+        9: " in",
+        10: " items:",
+        11: " if",
+        12: " > 0:",
+        13: ".append(x * 2)",
+        14: " return",
+        15: "<|endoftext|>",
+    }
+
+    class _MockGPT2Enc:
+        n_vocab = 16
+        eot_token = 15
+
+        def decode(self, ids: list[int]) -> str:
+            return "".join(vocab[i] for i in ids)
+
+    enc = _MockGPT2Enc()
+    seq_ids = (
+        [0, 1, 2, 3]
+        + [4] * 3
+        + [5, 6, 3]
+        + [4] * 3
+        + [7, 8, 9, 10, 3]
+        + [4] * 7
+        + [11, 8, 12, 3]
+        + [4] * 11
+        + [5, 13, 3]
+        + [4] * 7
+        + [14, 5, 3]
+    )
+    toks = np.asarray(seq_ids, dtype=np.int64)
+    tables = build_bpe_indentation_tables(enc, enc.eot_token)
+    xs = toks[:-1].reshape(1, -1)
+    ys = toks[1:].reshape(1, -1)
+    st = stratify_code_losses_numpy(xs, ys, np.ones_like(xs, dtype=np.float32) * 2.5, tables)
+    assert st["ind8_cnt"] == 3 and st["ind12_cnt"] == 1 and st["rep8_cnt"] == 4
+
+    cfg_mini = ScaleLMConfig(vocab_size=256, d_model=64, n_heads=4, n_layers=3, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    rng = np.random.default_rng(42)
+    fake_train = rng.integers(5, 180, size=2048, dtype=np.uint16)
+    fake_val = rng.integers(5, 180, size=2048, dtype=np.uint16)
+    cues = {
+        "keys": list(range(180, 192)),
+        "vals": list(range(192, 204)),
+        "prefix": [210, 211],
+        "assign": [212],
+        "query": [213, 211],
+    }
+    for arm in NEW_UNIFIED_ARMS:
+        m = CausalBPETransformer(cfg_mini, arm=arm)
+        _, res = run_frozen_clock_probe_and_long_kv_eval(
+            unprobed_model=m,
+            train_tokens=fake_train,
+            val_tokens=fake_val,
+            cue_bundle=cues,
+            probe_steps=2,
+            seq_len=160,
+            micro_batch_size=4,
+            eval_seq_lengths=(160, 320),
+            n_eval_kv=8,
+            device="cpu",
+        )
+        assert res["frozen_clock_params"] > 0
+        assert 0.0 <= res["T320_prose_untouched_acc"] <= 1.0
+
+
