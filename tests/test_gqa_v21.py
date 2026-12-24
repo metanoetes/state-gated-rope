@@ -15,6 +15,7 @@ from state_gated_rope.gqa_v21 import (
     StandardRoPEGQA,
     Z_SCALE_128,
     compute_gqa_matched_dff,
+    compute_gqa_matched_layer_dffs,
 )
 
 
@@ -349,6 +350,34 @@ def test_gqa_v21_kv_cache_bounds_and_dtype_guards() -> None:
     clk_f32 = torch.zeros(1, 2, dtype=torch.float32)
     with pytest.raises(ValueError, match="bf16 or fp32"):
         layer_fp16.forward_with_kv_cache(x_fp16[:, :1, :], k_fp16, v_fp16, 0, ema_f32, clk_f32)
+
+
+def test_gqa_v21_tensorcore_16_aligned_layer_dffs_350m_and_1p3b() -> None:
+    """Ensure every layer MLP GEMM across 350M and 1.2B GQA arms stays 16-aligned (32-byte bf16 wgmma) with <0.008% spread."""
+    cfg_350m = GQAScaleConfig(d_model=1024, n_heads=8, n_kv_heads=4, n_layers=24, base_d_ff=2816, d_gate=32)
+    cfg_1p3b = GQAScaleConfig()  # 24L, d=2048, H_q=16, H_kv=4, base_d_ff=5504
+
+    with torch.device("meta"):
+        for label, cfg, max_rel_spread in [
+            ("350M", cfg_350m, 8e-5),
+            ("1.2B", cfg_1p3b, 5e-5),
+        ]:
+            m_std = GQAScaleTransformer(cfg, arm="standard_gqa_rope")
+            p_std = m_std.count_parameters()
+            for arm in ("helical_gqa_v21", "split_ema2_linear_gqa", "fox_dekker_gqa"):
+                dffs = compute_gqa_matched_layer_dffs(cfg, arm)
+                assert len(dffs) == cfg.n_layers
+                assert all(d % 16 == 0 for d in dffs), f"{label} {arm} produced non-16-aligned d_ff: {dffs}"
+                m = GQAScaleTransformer(cfg, arm=arm)
+                for blk in m.blocks:
+                    assert blk.down.in_features % 16 == 0
+                    assert blk.gate_up.out_features % 32 == 0
+                spread = abs(m.count_parameters() - p_std) / p_std
+                assert spread <= max_rel_spread, f"{label} {arm} spread {spread:.6e} > {max_rel_spread}"
+
+        # Backward-compatibility invariant: 1.2B helical_gqa_v21 keeps exact uniform 5488 across all 24 layers
+        assert compute_gqa_matched_layer_dffs(cfg_1p3b, "helical_gqa_v21") == [5488] * 24
+
 
 
 

@@ -20,6 +20,10 @@ scale = [
     "datasets>=2.18",
     "triton>=3.0; platform_system == 'Linux'",
 ]
+tpu = [
+    "jax>=0.4.30",
+    "jaxlib>=0.4.30",
+]
 dev = [
     "pytest>=7.0",
 ]

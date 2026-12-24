@@ -382,3 +382,22 @@ def test_decisive_closure_bpe_indentation_and_frozen_clock_zero_drift() -> None:
         assert 0.0 <= res["T320_prose_untouched_acc"] <= 1.0
 
 
+def test_rolesplit_124m_arms_vault_floor_and_kv_cache_equivalence() -> None:
+    """Verify v21_rolesplit_dekker_60_4 and split_ema2_rolesplit_60_4 hard-zero vault floor & KV-cache parity."""
+    from modal_rolesplit_closure import ROLESPLIT_ARMS
+
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=4, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    seq = torch.randint(5, 110, (2, 24))
+    for arm in ROLESPLIT_ARMS:
+        m = CausalBPETransformer(cfg_mini, arm=arm).eval()
+        eps0 = m.blocks[0].attn.ema_gate.get_epsilons()
+        assert eps0 is not None and eps0[0].item() == 0.0 and abs(eps0[-1].item() - 0.85) < 1e-3
+        with torch.no_grad():
+            full_logits, _, _ = m(seq, targets=seq)
+            cache = m.init_kv_cache(2, 24, device="cpu", dtype=torch.float32)
+            pref = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
+            steps = [pref] + [m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False) for t in range(10, 24)]
+            assert (full_logits - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+
+
+

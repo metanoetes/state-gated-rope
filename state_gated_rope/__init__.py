@@ -18,6 +18,7 @@ from .gqa_v21 import (
     HelicalStateGatedGQA,
     StandardRoPEGQA,
     compute_gqa_matched_dff,
+    compute_gqa_matched_layer_dffs,
 )
 from .layers import (
     CausalAttentionArm,
@@ -43,6 +44,7 @@ __all__ = [
     "GQAScaleConfig",
     "GQAScaleTransformer",
     "compute_gqa_matched_dff",
+    "compute_gqa_matched_layer_dffs",
     "ScaleLMConfig",
     "CausalBPETransformer",
     "ScaleAttentionArm",

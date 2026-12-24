@@ -26,7 +26,8 @@ Theodorus~J. Dekker.
 
 \bibitem{garciacastellanos2026rove}
 Alejandro Garc{\'i}a-Castellanos, Maurice Weiler, and Erik~J. Bekkers.
-\newblock Rotary value embeddings.
+\newblock {RoVE}: Rotary value embeddings attention for relative
+  position-dependent value pathways.
 \newblock {\em arXiv preprint arXiv:2606.11275}, 2026.
 
 \bibitem{golovneva2024cope}

@@ -74,6 +74,8 @@ Full pre-registrations and results: [`PREREG.md`](PREREG.md) · [`PREREG_v2.md`]
 
 ## 3. `v2.1` Drop-In `1.3B–70B` Grouped-Query Attention (`d_head = 128`) Module ([`state_gated_rope/gqa_v21.py`](state_gated_rope/gqa_v21.py), [`results/gqa_v21_1p3b_h100_bench.md`](results/gqa_v21_1p3b_h100_bench.md))
 
+350M & 1.2B Chinchilla scaling pre-registration, multi-GPU DDP + `64k` RULER runner, JAX/TPU Pallas `SplashAttention` port, and pretrained GQA retrofit helper: [`SCALING_PLAN_350M_1P3B.md`](SCALING_PLAN_350M_1P3B.md) · [`train_gqa_scale.py`](train_gqa_scale.py) · [`state_gated_rope/jax_gqa_v21.py`](state_gated_rope/jax_gqa_v21.py) · [`examples/hf_gqa_retrofit.py`](examples/hf_gqa_retrofit.py).
+
 `HelicalStateGatedGQA` packages all five scaling upgrades for Llama-3 / Qwen-2.5 GQA architectures (`d_head = 128`, `H_q : H_kv` KV-group clock sharing, single fused `W_qkvu` GEMM with `0` dead weights, **role-split per-group floor** with hard-zero $\epsilon_0 \equiv 0$ on long-horizon retrieval group `0` + uncapped $\epsilon_{H_{\text{kv}}-1} \in (0, 1)$ initialized to `0.85` on the syntactic ruler group, optional **`split_ema2_linear_gqa`** mode cutting 24-layer recurrent KV state `9.0×` to `352` floats plus **`fox_dekker_gqa`** control, `124 + 4 = 128` 14-bit Dekker double-`bf16` helical split with `_apply`-preserved `fp32` `inv_freq`, and a single-kernel `@triton.jit` `T = 1` KV-cache decode op):
 
 ```python

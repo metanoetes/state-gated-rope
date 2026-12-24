@@ -1626,6 +1626,8 @@ class FastEMANoveltyGate(nn.Module):
       - `mode='ema'` (default): pure EMA cosine novelty `g = tanh(kappa * novelty)` (100% backward-compatible).
       - `mode='v21_floor'`: co-indexed descending `gamma`, smooth `1e-3` `S_{t-1}` norm, and unclamped learnable
         syntactic floor `g = eps + (1 - eps) * tanh(kappa * novelty)` (`eps in (0, 1)`).
+      - `mode='v21_rolesplit'`: hard-masks `eps_h == 0` on `n_zero_floor` near-NoPE long-horizon vault heads (`h < H//4`)
+        while uncapping multi-timescale discourse + syntactic ruler heads (`init_eps` up to `0.85`).
       - `mode='hybrid'`: co-indexed EMA novelty + contextual residual linear gate
         `g = sigmoid(a_h * novelty + w_h^T x_t + b_h)`.
     """
@@ -1639,16 +1641,19 @@ class FastEMANoveltyGate(nn.Module):
         mode: str = "ema",
     ) -> None:
         super().__init__()
-        if mode not in ("ema", "v21_floor", "hybrid"):
+        if mode not in ("ema", "v21_floor", "v21_rolesplit", "hybrid"):
             raise ValueError(f"Unknown FastEMANoveltyGate mode: {mode!r}")
         self.n_heads = n_heads
         self.d_gate = d_gate
         self.max_gamma = max_gamma
         self.mode = mode
+        self.n_zero_floor = (max(1, n_heads // 4) if n_heads > 1 else 0) if mode == "v21_rolesplit" else 0
         self.u_proj = nn.Linear(d_model, n_heads * d_gate, bias=False)
 
         if mode == "ema":
             init_gammas = torch.linspace(0.18, max_gamma * 0.93, steps=n_heads) if n_heads > 1 else torch.tensor([0.5])
+        elif mode == "v21_rolesplit":
+            init_gammas = torch.linspace(max_gamma * 0.95, 0.18, steps=n_heads) if n_heads > 1 else torch.tensor([0.70])
         else:
             # Co-index slow discourse EMA (h=0) with gentlest helical decay & lowest floor, up to fast ruler (h=H-1)
             init_gammas = torch.linspace(max_gamma * 0.94, 0.18, steps=n_heads) if n_heads > 1 else torch.tensor([0.70])
@@ -1673,6 +1678,20 @@ class FastEMANoveltyGate(nn.Module):
                 )
                 e_clamped = init_eps.clamp(1e-4, 1.0 - 1e-4)
                 self.eps_logit = nn.Parameter(torch.log(e_clamped / (1.0 - e_clamped)))
+            elif mode == "v21_rolesplit":
+                n_floored = n_heads - self.n_zero_floor
+                if n_floored <= 0:
+                    self.register_parameter("eps_logit", None)
+                else:
+                    if n_floored == 1:
+                        init_eps = torch.tensor([0.85 if n_heads > 1 else 0.02])
+                    elif n_floored == 2:
+                        init_eps = torch.tensor([0.02, 0.85])
+                    else:
+                        disc = torch.logspace(math.log10(0.004), math.log10(0.045), steps=n_floored - 2)
+                        init_eps = torch.cat([disc, torch.tensor([0.35, 0.85])], dim=0)
+                    e_clamped = init_eps.clamp(1e-4, 1.0 - 1e-4)
+                    self.eps_logit = nn.Parameter(torch.log(e_clamped / (1.0 - e_clamped)))
 
     def get_gammas(self) -> torch.Tensor:
         return self.max_gamma * torch.sigmoid(self.gamma_logit.float())
@@ -1680,6 +1699,14 @@ class FastEMANoveltyGate(nn.Module):
     def get_epsilons(self) -> Optional[torch.Tensor]:
         if self.mode == "v21_floor":
             return torch.sigmoid(self.eps_logit.float())
+        if self.mode == "v21_rolesplit":
+            if self.eps_logit is None:
+                return torch.zeros(self.n_heads, device=self.gamma_logit.device, dtype=torch.float32)
+            floored = torch.sigmoid(self.eps_logit.float())
+            if self.n_zero_floor > 0:
+                zeros = torch.zeros(self.n_zero_floor, device=floored.device, dtype=floored.dtype)
+                return torch.cat([zeros, floored], dim=0)
+            return floored
         return None
 
     def forward(
@@ -1734,8 +1761,10 @@ class FastEMANoveltyGate(nn.Module):
         kappa = F.softplus(self.alpha.float()).view(1, H, 1)
         scaled = kappa * novelty
         tanh_g = torch.tanh(scaled)  # fp32 in [0, 1)
-        if self.mode == "v21_floor":
-            eps = torch.sigmoid(self.eps_logit.float()).view(1, H, 1)
+        if self.mode in ("v21_floor", "v21_rolesplit"):
+            eps_vec = self.get_epsilons()
+            assert eps_vec is not None
+            eps = eps_vec.view(1, H, 1)
             g = eps + (1.0 - eps) * tanh_g
             log_one_minus_g = (
                 torch.log((1.0 - eps).clamp(min=1e-8)) + math.log(2.0) - F.softplus(2.0 * scaled)
@@ -1828,14 +1857,17 @@ class ScaleAttentionArm(nn.Module):
     DEKKER_60_4_ARMS = (
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
+        "v21_rolesplit_dekker_60_4",
         "hybrid_dekker_60_4",
         "unary_spiral_dekker_60_4",
+        "unary_multibias_dekker_60_4",
         "fox_dekker_scalar",
     )
 
     EMA_DEKKER_60_4_ARMS = (
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
+        "v21_rolesplit_dekker_60_4",
         "hybrid_dekker_60_4",
     )
 
@@ -1849,9 +1881,12 @@ class ScaleAttentionArm(nn.Module):
         "v2_spiral_62_2",
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
+        "v21_rolesplit_dekker_60_4",
         "hybrid_dekker_60_4",
         "split_ema2_unary10_dekker_60_4",
+        "split_ema2_rolesplit_60_4",
         "unary_spiral_dekker_60_4",
+        "unary_multibias_dekker_60_4",
         "fixed_spiral_62_2",
         "v2_spiral_flex",
         "v2_full_qkv",
@@ -1871,6 +1906,8 @@ class ScaleAttentionArm(nn.Module):
             raise ValueError(f"Unknown arm {arm!r}; expected one of {self.VALID_ARMS}")
         if arm == "split_ema2_unary10_dekker_60_4":
             arm = "v21_floor_dekker_60_4"
+        elif arm == "split_ema2_rolesplit_60_4":
+            arm = "v21_rolesplit_dekker_60_4"
         assert d_model % n_heads == 0
         self.d_model = d_model
         self.n_heads = n_heads
@@ -1898,11 +1935,13 @@ class ScaleAttentionArm(nn.Module):
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=max_g, mode="ema")
         elif arm == "v21_floor_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="v21_floor")
+        elif arm == "v21_rolesplit_dekker_60_4":
+            self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.95, mode="v21_rolesplit")
         elif arm == "hybrid_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="hybrid")
         elif arm == "v2_full_qkv":
             self.gram_gate = FastGramSubspaceGate(d_model, n_heads, d_gate=d_gate_gram, max_gamma=0.90)
-        elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4"):
+        elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
             self.unary_gate = nn.Linear(d_model, n_heads, bias=True)
         elif arm == "fox_dekker_scalar":
             self.fox_gate = nn.Linear(d_model, n_heads, bias=True)
@@ -1914,7 +1953,14 @@ class ScaleAttentionArm(nn.Module):
                     )
             self.register_buffer("ones_lambda", torch.ones(n_heads, dtype=torch.float32), persistent=False)
 
-        if arm in (
+        if arm in ("v21_rolesplit_dekker_60_4", "unary_multibias_dekker_60_4"):
+            init_lams = (
+                torch.logspace(math.log10(0.0005), math.log10(0.06), steps=n_heads)
+                if n_heads > 1
+                else torch.tensor([0.01])
+            )
+            self.spiral_eta = nn.Parameter(torch.log(torch.expm1(init_lams)))
+        elif arm in (
             "v2_spiral_qkv",
             "v2_spiral_62_2",
             "v2_spiral_dekker_60_4",
@@ -2002,7 +2048,7 @@ class ScaleAttentionArm(nn.Module):
                 g, _, new_ema = self.ema_gate(x, prev_state=None if (start_pos == 0 and T > 1) else ema_state)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
-            elif self.arm == "unary_spiral_dekker_60_4":
+            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
                 new_ema = ema_state
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
                 lambdas = F.softplus(self.spiral_eta.float())
@@ -2148,7 +2194,7 @@ class ScaleAttentionArm(nn.Module):
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 diag_g = g
-            elif self.arm == "unary_spiral_dekker_60_4":
+            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
                 clock = torch.cumsum(g, dim=-1)
                 lambdas = F.softplus(self.spiral_eta.float())
@@ -2342,6 +2388,9 @@ def resolve_layer_arm(model_arm: str, layer_idx: int, n_layers: int) -> str:
     if model_arm == "split_ema2_unary10_dekker_60_4":
         n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
         return "v21_floor_dekker_60_4" if layer_idx < n_shallow else "unary_spiral_dekker_60_4"
+    if model_arm == "split_ema2_rolesplit_60_4":
+        n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
+        return "v21_rolesplit_dekker_60_4" if layer_idx < n_shallow else "unary_multibias_dekker_60_4"
     return model_arm
 
 
@@ -2425,7 +2474,26 @@ class CausalBPETransformer(nn.Module):
                 nn.init.normal_(blk.attn.gram_gate.u_proj.weight, mean=0.0, std=std)
             if hasattr(blk.attn, "unary_gate"):
                 nn.init.normal_(blk.attn.unary_gate.weight, mean=0.0, std=std)
-                nn.init.zeros_(blk.attn.unary_gate.bias)
+                if blk.attn.arm == "unary_multibias_dekker_60_4" and not blk.attn.unary_gate.bias.is_meta:
+                    with torch.no_grad():
+                        H = self.cfg.n_heads
+                        if H == 1:
+                            ub = torch.tensor([0.0])
+                        elif H == 2:
+                            ub = torch.tensor([-4.5, 2.0])
+                        elif H <= 4:
+                            ub = torch.cat([torch.tensor([-4.5]), torch.linspace(-1.5, 0.0, steps=H - 2), torch.tensor([2.0])])
+                        else:
+                            n_z = max(1, H // 4)
+                            vault_b = torch.linspace(-4.5, -3.5, steps=n_z)
+                            disc_b = torch.linspace(-1.5, 0.25, steps=H - n_z - 2)
+                            ruler_b = torch.tensor([1.2, 2.0])
+                            ub = torch.cat([vault_b, disc_b, ruler_b], dim=0)
+                        blk.attn.unary_gate.bias.copy_(
+                            ub.to(device=blk.attn.unary_gate.bias.device, dtype=blk.attn.unary_gate.bias.dtype)
+                        )
+                else:
+                    nn.init.zeros_(blk.attn.unary_gate.bias)
             if hasattr(blk.attn, "fox_gate"):
                 nn.init.normal_(blk.attn.fox_gate.weight, mean=0.0, std=std)
                 if not blk.attn.fox_gate.bias.is_meta:
