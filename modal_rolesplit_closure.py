@@ -41,8 +41,14 @@ if (_REPO_DIR / ".modal.toml").exists():
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
-from bpe_124m import CausalBPETransformer, ScaleLMConfig
+from bpe_124m import (
+    CausalBPETransformer,
+    ScaleLMConfig,
+    build_bpe_kv_overwrite_batch,
+    summarize_deep_clock_hierarchy,
+)
 from modal_decisive_closure import (
     _benchmark_cudagraph_decode,
     _check_bf16_prefill_vs_decode_agreement,
@@ -55,6 +61,8 @@ from modal_decisive_closure import (
 )
 from modal_fineweb_124m import (
     H100_RATE_PER_SEC,
+    benchmark_throughput_tok_per_sec,
+    evaluate_bpe_long_context_kv,
     evaluate_per_position_lm_loss,
     train_and_evaluate_bpe_arm,
 )
@@ -239,8 +247,13 @@ if HAS_MODAL:
     )
 
     @app.function(image=image, gpu="H100", volumes={"/cache": data_vol}, timeout=7200)
-    def train_and_audit_rolesplit_arm(arm: str, seed: int = 0, max_arm_seconds: float = 2400.0) -> Dict[str, Any]:
-        """Train one role-split 124M arm (`500M` tok) AND run the full unprobed + frozen-clock `16k` audit on the same H100."""
+    def train_and_audit_rolesplit_arm(
+        arm: str,
+        seed: int = 0,
+        max_arm_seconds: float = 2400.0,
+        force_retrain: bool = False,
+    ) -> Dict[str, Any]:
+        """Train (or resume saved 7,630-step pure unprobed checkpoint) AND run full unprobed + frozen-clock `16k` audit on H100."""
         import tiktoken
         from datasets import load_dataset
 
@@ -264,26 +277,131 @@ if HAS_MODAL:
             param_match=True,
         )
         ckpt_path = Path(f"/cache/checkpoints/{arm}_124m_7630steps_s{seed}.pt")
-        train_res = train_and_evaluate_bpe_arm(
-            arm=arm,
-            cfg=cfg,
-            train_tokens=train_mm,
-            val_tokens=val_mm,
-            cue_bundle=cues,
-            boundary_token_ids=cues["boundary_tokens"],
-            steps=7630,
-            probe_steps=400,
-            seq_len=1024,
-            micro_batch_size=32,
-            grad_accum=2,
-            eval_seq_lengths=(1024, 2048, 4096),
-            n_eval_kv=256,
-            seed=seed,
-            device="cuda",
-            max_arm_seconds=max_arm_seconds,
-            checkpoint_path=ckpt_path,
-        )
-        data_vol.commit()
+        if ckpt_path.exists() and not force_retrain:
+            torch.set_float32_matmul_precision("high")
+            ckpt_obj = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            print(
+                f"[{arm}] Resuming saved {ckpt_obj['completed_steps']}-step pure unprobed H100 checkpoint "
+                f"(val_loss={ckpt_obj['lm_metrics']['val_loss_nats']:.4f})",
+                flush=True,
+            )
+            raw_m = CausalBPETransformer(cfg, arm=arm).to("cuda")
+            raw_m.load_state_dict(
+                {k: v.float() if v.is_floating_point() else v for k, v in ckpt_obj["state_dict"].items()},
+                strict=True,
+            )
+            s_np = np.stack([val_mm[i * 1024 : (i + 1) * 1024] for i in range(8)]).astype(np.int64)
+            b_set = set(int(t) for t in cues["boundary_tokens"])
+            prev_p = np.isin(s_np[:, :-1], list(b_set))
+            b_mask = np.concatenate([np.ones((8, 1), dtype=np.float32), prev_p.astype(np.float32)], axis=1)
+            clock_diag = summarize_deep_clock_hierarchy(
+                raw_m,
+                sample_tokens=torch.from_numpy(s_np).to("cuda"),
+                boundary_mask=torch.from_numpy(b_mask).to("cuda"),
+            )
+            comp_m = torch.compile(raw_m)
+            tps_1k = benchmark_throughput_tok_per_sec(comp_m, seq_len=1024, batch_size=32, device="cuda", use_bf16=True)
+            tps_1k_e = benchmark_throughput_tok_per_sec(raw_m, seq_len=1024, batch_size=16, device="cuda", use_bf16=True)
+            tps_4k = benchmark_throughput_tok_per_sec(comp_m, seq_len=4096, batch_size=8, device="cuda", use_bf16=True)
+            tps_4k_e = benchmark_throughput_tok_per_sec(raw_m, seq_len=4096, batch_size=4, device="cuda", use_bf16=True)
+
+            # Standard 400-step unfrozen Gate-B2 probe on raw_m copy (ckpt_path on disk stays pure unprobed!)
+            decay_p = [p for p in raw_m.parameters() if p.requires_grad and p.dim() >= 2]
+            nodecay_p = [p for p in raw_m.parameters() if p.requires_grad and p.dim() < 2]
+            opt = torch.optim.AdamW(
+                [{"params": decay_p, "weight_decay": 0.1}, {"params": nodecay_p, "weight_decay": 0.0}],
+                lr=2e-4,
+                betas=(0.9, 0.95),
+                fused=True,
+            )
+            rng = np.random.default_rng(1000 + 31 * seed)
+            max_s = max(1, len(train_mm) - 1026)
+            raw_m.train()
+            amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+            for p_step in range(1, 401):
+                opt.zero_grad(set_to_none=True)
+                starts = rng.integers(0, max_s, size=16)
+                x_lm = torch.from_numpy(np.stack([train_mm[s : s + 1024] for s in starts]).astype(np.int64)).to("cuda")
+                y_lm = torch.from_numpy(np.stack([train_mm[s + 1 : s + 1025] for s in starts]).astype(np.int64)).to("cuda")
+                f_mode = "prose" if (p_step % 2 == 1) else "boilerplate"
+                q_split = "overwritten" if (p_step % 3 != 0) else "untouched"
+                p_len, p_upd = (256, 4) if p_step <= 150 else (1024, 10)
+                x_kv, y_kv, _ = build_bpe_kv_overwrite_batch(
+                    filler_tokens=train_mm,
+                    key_tokens=cues["keys"],
+                    val_tokens=cues["vals"],
+                    cue_prefix=cues["prefix"],
+                    cue_assign=cues["assign"],
+                    cue_query=cues["query"],
+                    batch_size=16,
+                    target_seq_len=p_len,
+                    n_keys=8,
+                    n_updates=p_upd,
+                    filler_mode=f_mode,
+                    query_split=q_split,
+                    rng=rng,
+                    device="cuda",
+                )
+                with amp_ctx:
+                    _, loss_lm, _ = raw_m(x_lm, targets=y_lm)
+                    logits_kv, _, _ = raw_m(x_kv)
+                    loss_kv = F.cross_entropy(logits_kv[:, -1, :], y_kv)
+                    assert loss_lm is not None
+                    (0.5 * loss_lm + 0.5 * loss_kv).backward()
+                torch.nn.utils.clip_grad_norm_(raw_m.parameters(), 1.0)
+                opt.step()
+            kv_unfrozen = evaluate_bpe_long_context_kv(
+                raw_m,
+                val_tokens=val_mm,
+                cue_bundle=cues,
+                seq_lengths=(1024, 2048, 4096),
+                batch_size=16,
+                n_eval=256,
+                device="cuda",
+                use_bf16=True,
+            )
+            del raw_m, comp_m, opt
+            torch.cuda.empty_cache()
+            train_res = {
+                "arm": arm,
+                "seed": seed,
+                "params": int(ckpt_obj["params"]),
+                "d_ff": int(ckpt_obj["d_ff"]),
+                "completed_steps": int(ckpt_obj["completed_steps"]),
+                "tokens_trained": int(ckpt_obj["tokens_trained"]),
+                "lm_metrics": ckpt_obj["lm_metrics"],
+                "per_position_lm_unprobed": ckpt_obj["per_position_lm_unprobed"],
+                "checkpoint_path": str(ckpt_path),
+                "throughput": {
+                    "tok_per_sec_T1024": tps_1k,
+                    "tok_per_sec_T4096": tps_4k,
+                    "eager_tok_per_sec_T1024": tps_1k_e,
+                    "eager_tok_per_sec_T4096": tps_4k_e,
+                },
+                "kv_long_context": kv_unfrozen,
+                "clock_hierarchy": clock_diag,
+            }
+        else:
+            train_res = train_and_evaluate_bpe_arm(
+                arm=arm,
+                cfg=cfg,
+                train_tokens=train_mm,
+                val_tokens=val_mm,
+                cue_bundle=cues,
+                boundary_token_ids=cues["boundary_tokens"],
+                steps=7630,
+                probe_steps=400,
+                seq_len=1024,
+                micro_batch_size=32,
+                grad_accum=2,
+                eval_seq_lengths=(1024, 2048, 4096),
+                n_eval_kv=256,
+                seed=seed,
+                device="cuda",
+                max_arm_seconds=max_arm_seconds,
+                checkpoint_path=ckpt_path,
+            )
+            data_vol.commit()
 
         # Immediately audit the pure unprobed checkpoint on the same H100 (maximizing 2-GPU parallelism!)
         t_aud0 = time.time()
@@ -355,9 +473,9 @@ if HAS_MODAL:
         return result_obj
 
     @app.local_entrypoint()
-    def main(max_arm_seconds: float = 2400.0) -> None:
+    def main(max_arm_seconds: float = 2400.0, force_retrain: bool = False) -> None:
         print(
-            f"Launching 2 parallel H100 runs (500M tokens + full unprobed & frozen-clock 16k audit): {ROLESPLIT_ARMS}",
+            f"Launching 2 parallel H100 runs (resume_saved={not force_retrain}, full unprobed & frozen-clock 16k audit): {ROLESPLIT_ARMS}",
             flush=True,
         )
         new_runs: List[Dict[str, Any]] = []
@@ -366,7 +484,7 @@ if HAS_MODAL:
         frozen_kv_all: Dict[str, Any] = {}
         spent = 0.0
 
-        call_args = [(a, 0, max_arm_seconds) for a in ROLESPLIT_ARMS]
+        call_args = [(a, 0, max_arm_seconds, force_retrain) for a in ROLESPLIT_ARMS]
         for out in train_and_audit_rolesplit_arm.starmap(call_args):
             a = out["arm"]
             new_runs.append(out["train_res"])

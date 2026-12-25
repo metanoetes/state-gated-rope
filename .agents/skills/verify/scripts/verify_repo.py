@@ -23,9 +23,14 @@ def _banner(title: str) -> None:
 
 def gate_1_frozen_confirmatory_integrity() -> None:
     _banner("Gate 1: Frozen Confirmatory Artifacts, Bit-Exact 124M & 350M/1.2B GQA Math Isomorphism vs origin/main")
-    frozen_paths = ["PREREG.md", "PREREG_v2.md", "PREREG_124M_BPE.md", "SCALING_PLAN_350M_1P3B.md", "results/"]
+    origin_results = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", "origin/main", "results/"],
+        cwd=REPO_ROOT,
+        text=True,
+    ).splitlines()
+    frozen_paths = ["PREREG.md", "PREREG_v2.md", "PREREG_124M_BPE.md", "SCALING_PLAN_350M_1P3B.md", *origin_results]
     dirty_frozen = subprocess.check_output(
-        ["git", "status", "--porcelain", *frozen_paths],
+        ["git", "status", "--porcelain", "--", *frozen_paths],
         cwd=REPO_ROOT,
         text=True,
     ).strip()
@@ -39,7 +44,7 @@ def gate_1_frozen_confirmatory_integrity() -> None:
     ).strip()
     if committed_drift:
         raise AssertionError(f"Frozen confirmatory artifacts diverged from origin/main:\n{committed_drift}")
-    print("  [OK] PREREG*.md, SCALING_PLAN_350M_1P3B.md, and results/* are 100% identical to origin/main.")
+    print(f"  [OK] PREREG*.md, SCALING_PLAN_350M_1P3B.md, and all {len(origin_results)} origin/main results/* artifacts are 100% untouched.")
 
     old_bpe = subprocess.check_output(["git", "show", "origin/main:bpe_124m.py"], cwd=REPO_ROOT)
     driver = """

@@ -15,22 +15,22 @@ Ready-to-paste fields for **Prime Intellect Fast Compute Grants** and **Google T
 
 ---
 
-## 3. Short Abstract / Elevator Pitch (≤150 words — 147 words)
-Standard Rotary Position Embeddings (RoPE) advance phase by a blind token-index metronome ($\Phi_{m,j} = m\theta_j$) and leave Values unrotated—wasting rotary horizon on redundant spans, collapsing past $T_{\text{train}}$, and preventing subtractive cancellation of overwritten states. **Helical State-Gated RoPE** drives phase from a data-dependent causal EMA novelty or split-depth clock ($O(T)$-memory TensorCore chunk scan), extends relative rotation to Values ($R(+\Phi_m)\sum_n \alpha_{m,n} R(-\Phi_n)v_n$), and embeds 14-bit Dekker double-`bf16` helical damping directly inside **unmodified Hopper FlashAttention-3** with $O(1)$ immutable KV-cache state. Across 81 synthetic models and **`9.0B` `FineWeb-Edu` tokens (`18` parameter-matched `124M` H100 runs)**, it beats RoPE by **`-0.0332 ± 0.0048` nats ($t=-11.9, p=0.007$; `-0.055` nats on `WikiText-103`, `25.04` vs. `27.52` Python PPL)**, holds flat zero-shot perplexity to **`16k` (`16×` $T_{\text{train}}$)** beating static/dynamic `YaRN`, preserves **`55%–78%` frozen-clock `16k` untouched recall** (`7%` FoX, `10%` RoPE), and runs at **`94%–98%` training and `97%–98%` `CUDAGraph` decode parity** on our **`1.3B` `16:4` GQA H100 engine**.
+## 3. Short Abstract / Elevator Pitch (≤150 words — 146 words)
+Rotary Position Embeddings (RoPE) advance phase by a blind token-index metronome ($\Phi_{m,j} = m\theta_j$) and leave Values unrotated—wasting rotary horizon on redundant spans, collapsing past $T_{\text{train}}$, and preventing subtractive cancellation of overwritten states. **Helical State-Gated RoPE** drives phase from a causal role-split EMA or split-depth clock ($O(T)$-memory TensorCore scan), extends relative rotation to Values ($R(+\Phi_m)\sum_n \alpha_{m,n} R(-\Phi_n)v_n$), and embeds 14-bit Dekker double-`bf16` helical damping inside **unmodified Hopper FlashAttention-3** with $O(1)$ immutable KV-cache state. Across 81 synthetic models and **`10.0B` `FineWeb-Edu` tokens (`20` parameter-matched `124M` H100 runs)**, it beats RoPE by **`-0.0332 ± 0.0048` nats ($t=-11.9, p=0.007$; `3.4449` NLL and `58.46` vs. `62.04` `WikiText-103` PPL via role-split clocking; `25.04` vs. `27.52` Python PPL)**, holds flat zero-shot perplexity to **`16k` (`16×` $T_{\text{train}}$)** beating `YaRN`, preserves **`64%–88%` role-split frozen-clock `16k` untouched recall** (`7%` FoX, `10%` RoPE), and runs at **`94%–98%` training and `97%–98%` `CUDAGraph` decode parity** on **`1.3B` GQA H100s**.
 
 ---
 
-## 4. Preliminary Results & Technical Readiness (≤250 words — 238 words)
-All PyTorch/Triton ops (`torch.compile` and `CUDAGraph` native), tests, pre-registrations, and `124M`/`1.3B` GQA pipelines are open-sourced under MIT:
+## 4. Preliminary Results & Technical Readiness (≤250 words — 244 words)
+All PyTorch/Triton/JAX ops (`torch.compile`, `CUDAGraph`, and TPU Pallas `splash_attention` native), tests, pre-registrations, and `350M`/`1.3B` DDP + FSDP scaling runners are open-sourced under MIT:
 
-1. **`124M` Pretraining & 9-Checkpoint Audit (`18` H100 runs × `500M` tok = `9.0B` tok, matched to `123.57M–123.59M`):**
-   - Beats `standard_rope` across `3/3` seeds: **`3.4530 ± 0.0016` vs. `3.4861 ± 0.0034` nats** (`PPL 31.59` vs. `32.66`, paired $t=-11.9, p=0.007$; full `5.0M` shard `3.4544–3.4577` vs. `3.4868`), winning in raw H100 seconds.
-   - Transfers zero-shot to **`WikiText-103` (`PPL 58.73` vs. `62.04`)**, **`LAMBADA` (`PPL 137.3` vs. `164.5`)**, and **`1.84M`-token Python code (`split_ema2_unary10` `PPL 25.04` vs. `27.52`, `453k tok/s`)**, outperforming Q/K-only gating (`3.4847`), unclamped 14-bit Dekker `FoX` (`3.4746`, `LAMBADA 161.3`), and constant-clock `fixed_spiral` (`3.4723`).
+1. **`124M` Pretraining & 11-Checkpoint Audit (`20` H100 runs × `500M` tok = `10.0B` tok, matched to `123.57M–123.59M`):**
+   - Beats `standard_rope` across `3/3` seeds: **`3.4530 ± 0.0016` vs. `3.4861 ± 0.0034` nats** (`PPL 31.59` vs. `32.66`, $t=-11.9, p=0.007$), with role-split **`split_ema2_rolesplit_60_4`** reaching **`3.4449` (`1.31M`) / `3.4503` (full `5.0M` vs. `3.4868` RoPE)** at `453.6k tok/s`.
+   - Transfers zero-shot to **`WikiText-103` (`PPL 58.46` vs. `62.04`)**, **`LAMBADA` (`PPL 137.3–138.0` vs. `164.5`)**, and **`1.84M`-token Python (`PPL 25.04` `split_ema2_unary10`, `27.48` `v21_rolesplit` vs. `27.52` RoPE)**, beating Q/K-only gating (`3.4847`), unclamped Dekker `FoX` (`3.4746`, `LAMBADA 161.3`), and constant-clock `fixed_spiral` (`3.4723`).
 2. **Zero-Shot `16×` (`1,024 → 16,384`) Extrapolation & 100%-Frozen-Clock Recall:**
-   - Unprobed NLL holds flat to **`16k` (`PPL 28.9–29.7` stream; `3.361–3.397` on `16k+` docs)** with zero rescaling, beating RoPE (`PPL 789`), static `YaRN` (`3.568 / 3.607`), and streaming `Dynamic-YaRN` (`5.109 / 4.642`).
-   - With 100% frozen clocks at `16k`, helical clocks retain **`78.1% / 78.1%` prose (`unary_60_4`), `84.4% / 54.7%` (`v2_60_4`), and `98.4% / 71.9%` boilerplate (`hybrid_60_4`)**, whereas `FoX` (`98.4% / 7.0%`) and `fixed_spiral` (`50.8% / 6.2%`) erase `>=93%` of untouched facts.
-3. **Production `1.3B` `16:4` GQA (`d_head=128`) Role-Split `v2.1` Engine Verified on H100:**
-   - Fused `W_qkvu` (`99.71%` MLP kept) + `124+4` Dekker `bf16` + role-split floor ($\epsilon_0 \equiv 0$ memory wire + uncapped ruler) + `split_ema2_linear_gqa` achieves **`0.94×–0.98×` training speed**, **`0.97×–0.98×` `CUDAGraph` decode**, and **`0.0191`-nat `64k` precision (`481×` sharper)**.
+   - Unprobed NLL holds flat to **`16k` (`PPL 28.9–31.4` stream; `3.361–3.445` on `16k+` docs)** with zero rescaling, beating RoPE (`PPL 789`), static `YaRN` (`3.568 / 3.607`), and `Dynamic-YaRN` (`5.109 / 4.642`).
+   - With 100% frozen clocks at `16k`, **`split_ema2_rolesplit_60_4` retains `82.8% / 64.1%` prose and `77.3% / 88.3%` boilerplate** (`unary_60_4`: `78.1% / 78.1%`), whereas `FoX` (`98.4% / 7.0%`) and `fixed_spiral` (`50.8% / 6.2%`) erase `>=93%` of untouched facts.
+3. **Production `350M` / `1.3B` `16:4` GQA (`d_head=128`) PyTorch DDP & JAX/Pallas TRC Stack Verified:**
+   - Fused `W_qkvu` (`99.71%` MLP kept, 16-aligned `d_ff`) + `124+4` Dekker `bf16` + role-split floor ($\epsilon_0 \equiv 0$ vault + `0.85` ruler) achieves **`0.94×–0.98×` H100 training**, **`0.97×–0.98×` `CUDAGraph` decode**, and **`0.0191`-nat `64k` precision (`481×` sharper)**.
 
 ---
 
