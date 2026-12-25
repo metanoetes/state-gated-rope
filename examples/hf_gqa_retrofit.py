@@ -1,15 +1,20 @@
-"""Drop-In Pretrained Llama-3 / Qwen-2.5 (`d_head = 128` GQA) Retrofit Helper for `HelicalStateGatedGQA`.
+"""Drop-In Pretrained Bias-Free GQA (`d_head = 128`: Llama-3 / Mistral / Gemma) Retrofit Helper for `HelicalStateGatedGQA`.
 
-Provides `retrofit_qkv_weights_into_helical_gqa`, mapping pretrained `(q_proj, k_proj, v_proj, o_proj)`
+Provides `retrofit_qkv_weights_into_helical_gqa`, mapping pretrained bias-free `(q_proj, k_proj, v_proj, o_proj)`
 matrices into a single fused `HelicalStateGatedGQA` block (`helical_gqa_v21` or `split_ema2_linear_gqa`)
-for continual long-context extension (`T = 4k -> 64k+`):
-- Preserves the top `62` highest-energy rotary frequency planes (`124` channels) of `q_proj` and `k_proj`
-  (rescaled by `sqrt(124/128)` so `Q_SCALE_124_TO_128` inside `HelicalStateGatedGQA` reproduces the exact
-  original `q·k / sqrt(128)` inner-product scale at step 0!).
+for continual long-context extension (`T = 4k -> 64k+`). (Checkpoints with Q/K/V projection biases such as
+Qwen-2.5 require adding bias terms to `qkvu` or folding biases before calling this helper.):
+- Correctly handles HuggingFace's **half-split** RoPE layout (`rope_layout="half_split"`, default for Llama-3,
+  Mistral, Gemma, pairing `(j, j + 64)` at frequency `theta_j`) as well as **interleaved** layouts
+  (`rope_layout="interleaved"`, pairing `(2j, 2j + 1)`), preserving the top `62` rotary planes (`j = 0..61`,
+  dropping only the two lowest-frequency planes `j = 62, 63`) and rescaling `Q` by `sqrt(124/128)` so
+  `Q_SCALE_124_TO_128` inside `HelicalStateGatedGQA` reproduces exact pretrained `q·k / sqrt(128)` inner products!
 - Copies all `128` channels of `v_proj` and full `o_proj` losslessly (`0` dead weights).
-- Initializes `u_proj` rows (`d_gate` per KV group for EMA, `1` per KV group for linear) with small orthogonal
-  or Gaussian probes (`init_u_std = 0.01`) and gentle initial helical damping (`init_lam_min = 1e-4`), allowing
-  smooth continual adaptation from pretrained RoPE checkpoints without an initial perplexity spike.
+- Initializes `u_proj` rows (`d_gate` per KV group for EMA, `1` per KV group for linear) with small probes
+  (`init_u_std = 0.01`) and gentle initial helical damping (`1e-4 .. 1e-2`). Note: because `HelicalStateGatedGQA`
+  applies relative Value phase transport `R(Phi_m - Phi_n)` (absent in standard pretrained RoPE checkpoints),
+  retrofitted checkpoints require brief continual adaptation (`~100–1,000` steps) to align Value rotation with
+  the pretrained residual stream rather than zero-step drop-in inference.
 """
 
 from __future__ import annotations
@@ -18,9 +23,22 @@ import math
 from typing import Optional
 
 import torch
-import torch.nn as nn
 
 from state_gated_rope.gqa_v21 import HelicalStateGatedGQA, Q_SCALE_124_TO_128
+
+
+def _extract_top62_interleaved_qk(weight: torch.Tensor, n_heads: int, rope_layout: str) -> torch.Tensor:
+    """Convert `(n_heads * 128, d_model)` Q/K weights to interleaved `(n_heads * 124, d_model)` over planes `0..61`."""
+    d_model = weight.shape[1]
+    w_h = weight.view(n_heads, 128, d_model)
+    if rope_layout == "half_split":
+        # HF Llama-3 / Qwen-2.5 `rotate_half`: plane j pairs channel (j, j + 64). Interleave into (2j, 2j + 1) for j=0..61.
+        even_ch = w_h[:, :62, :]
+        odd_ch = w_h[:, 64:126, :]
+        return torch.stack([even_ch, odd_ch], dim=2).reshape(n_heads * 124, d_model)
+    if rope_layout == "interleaved":
+        return w_h[:, :124, :].reshape(n_heads * 124, d_model)
+    raise ValueError(f"rope_layout must be 'half_split' or 'interleaved', got {rope_layout!r}")
 
 
 @torch.no_grad()
@@ -35,6 +53,7 @@ def retrofit_qkv_weights_into_helical_gqa(
     n_zero_floor_groups: Optional[int] = None,
     init_u_std: float = 0.01,
     seed: int = 0,
+    rope_layout: str = "half_split",
 ) -> HelicalStateGatedGQA:
     """Construct a `HelicalStateGatedGQA` module warm-started from `(q_weight, k_weight, v_weight, o_weight)`.
 
@@ -43,6 +62,7 @@ def retrofit_qkv_weights_into_helical_gqa(
       - `k_weight`: `(n_kv_heads * 128, d_model)`
       - `v_weight`: `(n_kv_heads * 128, d_model)`
       - `o_weight`: `(d_model, n_heads * 128)`
+      - `rope_layout`: `'half_split'` (HuggingFace Llama-3 / Qwen-2.5 default) or `'interleaved'` (`StandardRoPEGQA`).
     """
     q_out, d_model = q_weight.shape
     k_out, d_k_in = k_weight.shape
@@ -70,11 +90,11 @@ def retrofit_qkv_weights_into_helical_gqa(
         clock_mode=clock_mode,
     ).to(device=dev, dtype=dt)
 
-    # Slice the first 124 rotary channels (62 planes) per head for Q and K; undo Q_SCALE_124_TO_128 on Q
+    # Extract top 62 rotary planes (124 channels) in interleaved (2j, 2j+1) order; undo Q_SCALE_124_TO_128 on Q
     # so initial pre-adaptation Q·K / sqrt(128) logits preserve exact pretrained magnitude on planes 0..61.
     inv_q_scale = 1.0 / Q_SCALE_124_TO_128
-    q_124 = (q_weight.view(n_heads, 128, d_model)[:, :124, :].float() * inv_q_scale).to(dt).reshape(124 * n_heads, d_model)
-    k_124 = k_weight.view(n_kv_heads, 128, d_model)[:, :124, :].reshape(124 * n_kv_heads, d_model)
+    q_124 = (_extract_top62_interleaved_qk(q_weight, n_heads, rope_layout).float() * inv_q_scale).to(dt)
+    k_124 = _extract_top62_interleaved_qk(k_weight, n_kv_heads, rope_layout)
     v_128 = v_weight.reshape(128 * n_kv_heads, d_model)
 
     gen = torch.Generator(device="cpu").manual_seed(seed)

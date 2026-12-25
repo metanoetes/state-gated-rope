@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -398,6 +399,71 @@ def test_rolesplit_124m_arms_vault_floor_and_kv_cache_equivalence() -> None:
             pref = m.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
             steps = [pref] + [m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False) for t in range(10, 24)]
             assert (full_logits - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+
+
+def test_irope_3to1_and_124m_vault_mscale_kv_equivalence() -> None:
+    """Verify 3:1 RoPE:NoPE interleaving, 0.0% param spread, and 124M vault_mscale / nope_mscale KV-cache parity."""
+    cfg_124m = ScaleLMConfig()
+    with torch.device("meta"):
+        p_std = CausalBPETransformer(cfg_124m, arm="standard_rope").count_parameters()
+        m_irope = CausalBPETransformer(cfg_124m, arm="irope_3to1")
+        assert m_irope.count_parameters() == p_std
+        assert m_irope.d_ff == cfg_124m.base_d_ff
+        nope_layers = [li for li, blk in enumerate(m_irope.blocks) if blk.attn.arm == "standard_nope"]
+        assert nope_layers == [3, 7, 11], f"Expected 3:1 NoPE layers [3, 7, 11], got {nope_layers}"
+
+    torch.manual_seed(707)
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=4, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    seq = torch.randint(5, 110, (2, 28))
+
+    # 1. irope_3to1 raw & with Llama-4 nope_mscale
+    m_ir = CausalBPETransformer(cfg_mini, arm="irope_3to1").eval()
+    with torch.no_grad():
+        base_lg, _, _ = m_ir(seq, targets=seq)
+        cache = m_ir.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p1 = m_ir.forward_with_kv_cache(seq[:, :12], cache, return_all_logits=True)
+        steps = [p1] + [m_ir.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False) for t in range(12, 28)]
+        assert (base_lg - torch.cat(steps, dim=1)).abs().max().item() < 1e-5
+
+        m_ir.set_nope_mscale(True, orig_max_len=12, beta=0.1)
+        scaled_lg, _, _ = m_ir(seq, targets=seq)
+        assert (scaled_lg[:, :12] - base_lg[:, :12]).abs().max().item() < 1e-6
+        assert (scaled_lg[:, 12:] - base_lg[:, 12:]).abs().max().item() > 1e-4
+        cache2 = m_ir.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p2 = m_ir.forward_with_kv_cache(seq[:, :12], cache2, return_all_logits=True)
+        steps2 = [p2] + [m_ir.forward_with_kv_cache(seq[:, t : t + 1], cache2, return_all_logits=False) for t in range(12, 28)]
+        assert (scaled_lg - torch.cat(steps2, dim=1)).abs().max().item() < 1e-5
+
+    # 2. split_ema2_rolesplit_60_4 causal vault_mscale (leaves <=orig_max_len unchanged and matches KV-cache)
+    m_rs = CausalBPETransformer(cfg_mini, arm="split_ema2_rolesplit_60_4").eval()
+    with torch.no_grad():
+        rs_base, _, _ = m_rs(seq, targets=seq)
+        m_rs.set_vault_mscale(True, orig_max_len=12, coeff=0.1)
+        rs_scaled, _, _ = m_rs(seq, targets=seq)
+        assert (rs_scaled[:, :12] - rs_base[:, :12]).abs().max().item() < 1e-6
+        assert (rs_scaled[:, 12:] - rs_base[:, 12:]).abs().max().item() > 1e-4
+        cache3 = m_rs.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p3 = m_rs.forward_with_kv_cache(seq[:, :12], cache3, return_all_logits=True)
+        steps3 = [p3] + [m_rs.forward_with_kv_cache(seq[:, t : t + 1], cache3, return_all_logits=False) for t in range(12, 28)]
+        assert (rs_scaled - torch.cat(steps3, dim=1)).abs().max().item() < 2e-5
+        m_rs.set_vault_mscale(False)
+        rs_restored, _, _ = m_rs(seq, targets=seq)
+        assert torch.equal(rs_base, rs_restored)
+
+    with pytest.raises(ValueError, match="orig_max_len"):
+        m_ir.set_nope_mscale(True, orig_max_len=0)
+    with pytest.raises(ValueError, match="orig_max_len"):
+        m_rs.set_vault_mscale(True, orig_max_len=-4)
+
+    # B=1, T=1, H=1 fox_dekker_scalar must not trigger custom_op input-aliasing RuntimeError
+    cfg_h1 = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=1, n_layers=1, base_d_ff=128)
+    m_fox_h1 = CausalBPETransformer(cfg_h1, arm="fox_dekker_scalar").eval()
+    tok1 = torch.randint(5, 100, (1, 1))
+    with torch.no_grad():
+        lg_h1, _, _ = m_fox_h1(tok1, targets=tok1)
+        assert torch.isfinite(lg_h1).all()
+
+
 
 
 

@@ -80,24 +80,28 @@ def test_ruler_variable_tracking_generator_and_end_to_end_smoke_resume(tmp_path:
     train_arr = rng.integers(5, 180, size=16384, dtype=np.uint16)
     val_arr = rng.integers(5, 180, size=16384, dtype=np.uint16)
 
-    # 1. Verify RULER batch generator contracts (overwritten target != stale first value; untouched target == initial)
+    # 1. Verify RULER batch generator contracts (overwritten target != stale first value across multi-hop overwrites!)
     x_ov, y_ov, st_ov = build_ruler_variable_tracking_batch(
         filler_tokens=val_arr,
         var_tokens=list(range(200, 208)),
         val_tokens=list(range(210, 222)),
         cue_assign=230,
         cue_query=231,
-        batch_size=8,
-        seq_len=128,
-        n_vars=6,
-        n_hops_or_overwrites=6,
+        batch_size=64,
+        seq_len=256,
+        n_vars=8,
+        n_hops_or_overwrites=24,
         query_mode="overwritten",
         rng=rng,
     )
-    assert x_ov.shape == (8, 128)
-    assert (y_ov != st_ov).all()
+    assert x_ov.shape == (64, 256)
+    assert (y_ov != st_ov).all(), "Overwritten variable cycled back to init_val!"
     # Query suffix must align with `[cue_query, var, cue_assign]` so unprobed causal LMs predict `val` directly
     assert (x_ov[:, -3] == 231).all() and (x_ov[:, -1] == 230).all()
+
+    # Verify IsoFLOP 6.2B preset has distinct name so it cannot collide with 8.0B stage1_350m checkpoints
+    p_iso = get_preset("stage1_350m_isoflop_6p2b")
+    assert p_iso.name == "stage1_350m_isoflop_6p2b" and p_iso.total_tokens == 6_200_000_000
 
     # Verify GPT-2 BPE 50304 pool strictly avoids <|endoftext|> (50256) and untrained padding slots (50257..50303)
     bpe_vars, bpe_vals, bpe_eq, bpe_nl = resolve_ruler_token_pools(50304)
@@ -163,6 +167,8 @@ def test_ruler_variable_tracking_generator_and_end_to_end_smoke_resume(tmp_path:
     assert len(ruler["clock_hierarchy"]) == 4
     probed = out2["frozen_clock_probed_ruler"]
     assert probed["max_clock_param_drift"] == 0.0
+    assert probed["lm_anchor_weight"] == 0.5
+    assert "mean_clock_activation_drift" in probed
     assert probed["frozen_clock_params"] > 0
     assert "T64" in probed["horizons"] and "T128" in probed["horizons"]
 
@@ -189,3 +195,22 @@ def test_ruler_variable_tracking_generator_and_end_to_end_smoke_resume(tmp_path:
             use_compile=False,
             device_override="cpu",
         )
+
+
+def test_sequential_sharded_dataset_exact_size_no_final_wrap() -> None:
+    """Verify exact-sized shard (total_steps * tokens_per_step + 1) reaches final slice without wrapping to 0."""
+    T, gbs, steps = 64, 4, 10
+    arr = np.arange(steps * gbs * T + 1, dtype=np.uint16)
+    ds = SequentialShardedTokenDataset(arr, seq_len=T)
+    xs, ys = ds.fetch_microbatch_numpy(
+        global_step=steps - 1, global_batch_seqs=gbs, rank=0, world_size=1, accum_idx=0, micro_batch_seqs=gbs
+    )
+    expected_starts = [((steps - 1) * gbs + bi) * T for bi in range(gbs)]
+    assert [int(xs[bi, 0]) for bi in range(gbs)] == expected_starts
+    assert int(ys[-1, -1]) == steps * gbs * T
+
+    # Verify stage1_350m_isoflop_6p2b honors total_tokens_override instead of silently hardcoding 6.2B
+    assert get_preset("stage1_350m_isoflop_6p2b").total_tokens == 6_200_000_000
+    assert get_preset("stage1_350m_isoflop_6p2b", total_tokens_override=123_456).total_tokens == 123_456
+
+

@@ -1145,7 +1145,7 @@ def _fused_qkv_dekker_60_4_fwd_op(
     else:
         q_c = (q * scale_q).to(qkv_184.dtype)
         k_c = k.to(qkv_184.dtype)
-        v_c = v.contiguous()
+        v_c = v.clone(memory_format=torch.contiguous_format)
 
     z_full = lambdas_f32.view(1, H, 1, 1) * clock_f32.unsqueeze(-1) * z_scale
     if split_bf16:
@@ -1873,6 +1873,8 @@ class ScaleAttentionArm(nn.Module):
 
     VALID_ARMS = (
         "standard_rope",
+        "standard_nope",
+        "irope_3to1",
         "unary_gated_qk",
         "flash_scalar_forget",
         "fox_dekker_scalar",
@@ -1904,7 +1906,9 @@ class ScaleAttentionArm(nn.Module):
         super().__init__()
         if arm not in self.VALID_ARMS:
             raise ValueError(f"Unknown arm {arm!r}; expected one of {self.VALID_ARMS}")
-        if arm == "split_ema2_unary10_dekker_60_4":
+        if arm == "irope_3to1":
+            arm = "standard_rope"
+        elif arm == "split_ema2_unary10_dekker_60_4":
             arm = "v21_floor_dekker_60_4"
         elif arm == "split_ema2_rolesplit_60_4":
             arm = "v21_rolesplit_dekker_60_4"
@@ -1917,6 +1921,17 @@ class ScaleAttentionArm(nn.Module):
         self.rope_base = rope_base
         self.rope_scaling_mode: str = "none"
         self.rope_orig_max_len: int = 1024
+        self.n_vault_heads: int = (
+            (max(1, n_heads // 4) if n_heads > 1 else 0)
+            if arm in ("v21_rolesplit_dekker_60_4", "unary_multibias_dekker_60_4")
+            else 0
+        )
+        self.vault_mscale: bool = False
+        self.vault_orig_max_len: int = 1024
+        self.vault_mscale_coeff: float = 0.1
+        self.nope_mscale: bool = False
+        self.nope_orig_max_len: int = 1024
+        self.nope_mscale_beta: float = 0.1
 
         if arm in self.DEKKER_60_4_ARMS:
             assert self.d_head >= 8
@@ -2027,6 +2042,34 @@ class ScaleAttentionArm(nn.Module):
         mscale = torch.where(scales > 1.0, 0.1 * torch.log(scales) + 1.0, torch.ones_like(scales)).view(1, 1, T, 1)
         return angles, mscale
 
+    def _apply_vault_query_mscale(self, q_64: torch.Tensor, start_pos: int) -> torch.Tensor:
+        """Causal inference-time logit-temperature scaling on vault rotary Q channels `0:60` (leaves Dekker `60:64` untouched)."""
+        if not self.vault_mscale or self.n_vault_heads <= 0:
+            return q_64
+        T = q_64.shape[2]
+        if start_pos + T <= self.vault_orig_max_len:
+            return q_64
+        pos = torch.arange(start_pos, start_pos + T, device=q_64.device, dtype=torch.float32).view(1, 1, T, 1)
+        scales = ((pos + 1.0) / float(self.vault_orig_max_len)).clamp(min=1.0)
+        q_temp = (1.0 + float(self.vault_mscale_coeff) * torch.log(scales)).pow(2)
+        q_scaled = q_64.clone()
+        q_scaled[:, : self.n_vault_heads, :, : self.d_head - 4] = (
+            q_scaled[:, : self.n_vault_heads, :, : self.d_head - 4].float() * q_temp
+        ).to(q_64.dtype)
+        return q_scaled
+
+    def _apply_nope_query_mscale(self, q: torch.Tensor, start_pos: int) -> torch.Tensor:
+        """Optional Llama-4-style inference-time query temperature scaling on NoPE layers (`disabled` by default)."""
+        if not self.nope_mscale:
+            return q
+        T = q.shape[2]
+        if start_pos + T <= self.nope_orig_max_len:
+            return q
+        pos = torch.arange(start_pos, start_pos + T, device=q.device, dtype=torch.float32).view(1, 1, T, 1)
+        # Llama-4 iRoPE causal scale: 1 + beta * ln(floor(pos / orig_max_len) + 1)
+        q_temp = 1.0 + float(self.nope_mscale_beta) * torch.log(torch.floor(pos / float(self.nope_orig_max_len)) + 1.0)
+        return (q.float() * q_temp).to(q.dtype)
+
     def forward_with_kv_cache(
         self,
         x: torch.Tensor,
@@ -2063,6 +2106,7 @@ class ScaleAttentionArm(nn.Module):
             clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
             new_clock = clock_step[:, :, -1]
             q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock_step, lambdas, self.inv_freq, rotary_on)
+            q_64 = self._apply_vault_query_mscale(q_64, start_pos)
             k_cache[:, :, start_pos:end_pos, :] = k_64
             v_cache[:, :, start_pos:end_pos, :] = v_64
 
@@ -2176,6 +2220,29 @@ class ScaleAttentionArm(nn.Module):
             out = self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, D))
             return out, ema_state, cum_clock
 
+        if self.arm == "standard_nope":
+            q = self._apply_nope_query_mscale(qkv[:, :, 0].transpose(1, 2), start_pos)
+            k = qkv[:, :, 1].transpose(1, 2)
+            v = qkv[:, :, 2].transpose(1, 2)
+            k_cache[:, :, start_pos:end_pos, :] = k
+            v_cache[:, :, start_pos:end_pos, :] = v
+            if start_pos == 0 and T > 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True
+                )
+            elif T == 1:
+                attn_out = F.scaled_dot_product_attention(
+                    q, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False
+                )
+            else:
+                q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
+                k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
+                attn_out = F.scaled_dot_product_attention(
+                    q, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=(k_idx <= q_idx), is_causal=False
+                )
+            out = self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, D))
+            return out, ema_state, cum_clock
+
         raise NotImplementedError(f"KV-cache decode not implemented for arm={self.arm}")
 
     def forward(
@@ -2209,6 +2276,7 @@ class ScaleAttentionArm(nn.Module):
                 diag_g = 1.0 - torch.sigmoid(raw_logit)  # forget rate 1 - f_t in (0, 1)
 
             q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock, lambdas, self.inv_freq, rotary_on)
+            q_64 = self._apply_vault_query_mscale(q_64, 0)
             attn_out = F.scaled_dot_product_attention(q_64, k_64, v_64, is_causal=True)
             if rotary_on:
                 out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock, self.inv_freq)
@@ -2268,6 +2336,12 @@ class ScaleAttentionArm(nn.Module):
                 attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
                 if diag is not None:
                     diag["clock"] = pos.squeeze(-1).expand(B, self.n_heads, T)
+
+        elif self.arm == "standard_nope":
+            q = self._apply_nope_query_mscale(q, 0)
+            attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            if diag is not None:
+                diag["clock"] = torch.zeros((B, self.n_heads, T), device=x.device, dtype=torch.float32)
 
         elif self.arm == "unary_gated_qk":
             g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)  # (B, H, T) fp32
@@ -2384,7 +2458,10 @@ class ScaleLMConfig:
 
 
 def resolve_layer_arm(model_arm: str, layer_idx: int, n_layers: int) -> str:
-    """Resolve per-layer attention arm (supports split-depth shallow-EMA + deep-linear clocking)."""
+    """Resolve per-layer attention arm (supports split-depth clocking and 3:1 RoPE:NoPE interleaving)."""
+    if model_arm == "irope_3to1":
+        is_nope = ((layer_idx + 1) % 4 == 0) or (n_layers < 4 and layer_idx == n_layers - 1)
+        return "standard_nope" if is_nope else "standard_rope"
     if model_arm == "split_ema2_unary10_dekker_60_4":
         n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
         return "v21_floor_dekker_60_4" if layer_idx < n_shallow else "unary_spiral_dekker_60_4"
@@ -2546,9 +2623,29 @@ class CausalBPETransformer(nn.Module):
 
     def set_rope_scaling(self, mode: str = "none", orig_max_len: int = 1024) -> None:
         """Configure zero-shot inference frequency scaling (`none`, `dynamic_ntk`, `yarn`)."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
         for blk in self.blocks:
             blk.attn.rope_scaling_mode = mode
             blk.attn.rope_orig_max_len = orig_max_len
+
+    def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 1024, coeff: float = 0.1) -> None:
+        """Toggle causal inference-time logit-temperature scaling on role-split vault heads (`0:60` rotary Q)."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        for blk in self.blocks:
+            blk.attn.vault_mscale = bool(enabled)
+            blk.attn.vault_orig_max_len = int(orig_max_len)
+            blk.attn.vault_mscale_coeff = float(coeff)
+
+    def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 1024, beta: float = 0.1) -> None:
+        """Toggle optional Llama-4-style causal query temperature scaling on `standard_nope` layers."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        for blk in self.blocks:
+            blk.attn.nope_mscale = bool(enabled)
+            blk.attn.nope_orig_max_len = int(orig_max_len)
+            blk.attn.nope_mscale_beta = float(beta)
 
     def init_kv_cache(
         self,

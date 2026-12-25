@@ -65,11 +65,23 @@ class JaxHelicalGQAConfig:
             raise ValueError(f"clock_mode must be 'ema', 'linear', or 'fox', got {self.clock_mode!r}")
         if self.scan_backend not in ("chunked_mxu", "associative"):
             raise ValueError(f"scan_backend must be 'chunked_mxu' or 'associative', got {self.scan_backend!r}")
+        if self.n_zero_floor_groups is not None and not (0 <= int(self.n_zero_floor_groups) <= self.n_kv_heads):
+            raise ValueError(
+                f"n_zero_floor_groups must be in [0, {self.n_kv_heads}], got {self.n_zero_floor_groups}"
+            )
 
     @property
     def n_zero_floor(self) -> int:
         if self.clock_mode != "ema":
             return self.n_kv_heads
+        if self.n_zero_floor_groups is None:
+            return 1 if self.n_kv_heads > 1 else 0
+        return int(self.n_zero_floor_groups)
+
+    @property
+    def n_vault_groups(self) -> int:
+        if self.clock_mode == "fox":
+            return 0
         if self.n_zero_floor_groups is None:
             return 1 if self.n_kv_heads > 1 else 0
         return int(self.n_zero_floor_groups)
@@ -233,19 +245,22 @@ def init_jax_helical_gqa_params(cfg: JaxHelicalGQAConfig, key: jax.Array) -> Dic
             e_scaled = jnp.clip((raw_eps * min(1.0, cfg.max_eps)) / cfg.max_eps, 1e-4, 1.0 - 1e-4)
             params["eps_logit"] = jnp.log(e_scaled / (1.0 - e_scaled))
     elif cfg.clock_mode == "linear":
+        nv = cfg.n_vault_groups
         if Hk == 1:
-            ib = jnp.array([0.0], dtype=jnp.float32)
-        elif Hk == 2:
-            ib = jnp.array([-4.5, 2.0], dtype=jnp.float32)
+            ib = jnp.array([-4.5 if nv >= 1 else 0.0], dtype=jnp.float32)
+        elif nv >= Hk:
+            ib = jnp.linspace(-4.5, -3.5, Hk, dtype=jnp.float32)
         else:
-            ib = jnp.concatenate(
-                [
-                    jnp.array([-4.5], dtype=jnp.float32),
-                    jnp.linspace(-1.5, 0.0, Hk - 2, dtype=jnp.float32),
-                    jnp.array([2.0], dtype=jnp.float32),
-                ],
-                axis=0,
-            )
+            parts = []
+            if nv == 1:
+                parts.append(jnp.array([-4.5], dtype=jnp.float32))
+            elif nv > 1:
+                parts.append(jnp.linspace(-4.5, -3.5, nv, dtype=jnp.float32))
+            n_mid = Hk - nv - 1
+            if n_mid > 0:
+                parts.append(jnp.linspace(-1.5, 0.0, n_mid, dtype=jnp.float32))
+            parts.append(jnp.array([2.0], dtype=jnp.float32))
+            ib = jnp.concatenate(parts, axis=0)
         params["gate_bias"] = ib
     else:
         params["gate_bias"] = jnp.linspace(1.5, 6.5, Hk, dtype=jnp.float32) if Hk > 1 else jnp.array([4.0], dtype=jnp.float32)
@@ -275,7 +290,11 @@ def pytorch_helical_gqa_to_jax_params(pt_attn: Any) -> Tuple[JaxHelicalGQAConfig
         rope_base=inferred_base,
         max_gamma=float(pt_attn.max_gamma),
         max_eps=float(pt_attn.max_eps),
-        n_zero_floor_groups=int(pt_attn.n_zero_floor),
+        n_zero_floor_groups=(
+            int(pt_attn.n_zero_floor)
+            if str(pt_attn.clock_mode) == "ema"
+            else int(getattr(pt_attn, "n_vault_groups", pt_attn.n_zero_floor))
+        ),
         clock_mode=str(pt_attn.clock_mode),
         split_bf16=bool(pt_attn.split_bf16),
     )
@@ -464,12 +483,64 @@ def _run_shard_map(
     return exp_smap(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_rep=False)
 
 
+_SPLASH_KERNEL_CACHE: Dict[Tuple[int, int, int, bool, bool], Any] = {}
+
+
+def _get_cached_splash_kernel(
+    T_q: int,
+    T_kv: int,
+    n_heads_local: int,
+    is_eval: bool = False,
+    interpret: bool = False,
+) -> Any:
+    assert tpu_splash is not None
+    key = (int(T_q), int(T_kv), int(n_heads_local), bool(is_eval), bool(interpret))
+    cached_np = _SPLASH_KERNEL_CACHE.get(key)
+    if cached_np is None:
+        with jax.ensure_compile_time_eval():
+            mask = tpu_splash.CausalMask(shape=(int(T_q), int(T_kv)))
+            if is_eval:
+                block_sizes = tpu_splash.BlockSizes(
+                    block_q=128,
+                    block_kv=128,
+                    block_kv_compute=128,
+                )
+            else:
+                block_sizes = tpu_splash.BlockSizes(
+                    block_q=128,
+                    block_kv=128,
+                    block_kv_compute=128,
+                    block_q_dkv=128,
+                    block_kv_dkv=128,
+                    block_kv_dkv_compute=128,
+                    block_q_dq=128,
+                    block_kv_dq=128,
+                )
+            raw_kernel = tpu_splash.make_splash_mha(
+                tpu_splash.MultiHeadMask(masks=[mask] * int(n_heads_local)),
+                head_shards=1,
+                q_seq_shards=1,
+                block_sizes=block_sizes,
+                interpret=interpret,
+            )
+            cached_np = jax.tree_util.tree_map(
+                lambda x: np.asarray(x) if isinstance(x, (jax.Array, np.ndarray)) else x,
+                raw_kernel,
+            )
+        _SPLASH_KERNEL_CACHE[key] = cached_np
+    return jax.tree_util.tree_map(
+        lambda x: jnp.asarray(x) if isinstance(x, np.ndarray) else x,
+        cached_np,
+    )
+
+
 def tpu_splash_gqa_attention(
     q_bthd: jax.Array,
     k_bthd: jax.Array,
     v_bthd: jax.Array,
     mesh: Optional[jax.sharding.Mesh] = None,
     interpret: bool = False,
+    is_eval: bool = False,
 ) -> jax.Array:
     """Execute Pallas `splash_attention` (`128`-aligned causal GQA/MQA), sharding across `('data', 'fsdp')` when multi-chip."""
     assert tpu_splash is not None
@@ -477,17 +548,6 @@ def tpu_splash_gqa_attention(
     T_kv = k_bthd.shape[1]
     Hk = k_bthd.shape[2]
 
-    mask = tpu_splash.CausalMask(shape=(T_q, T_kv))
-    block_sizes = tpu_splash.BlockSizes(
-        block_q=128,
-        block_kv=128,
-        block_kv_compute=128,
-        block_q_dkv=128,
-        block_kv_dkv=128,
-        block_kv_dkv_compute=128,
-        block_q_dq=128,
-        block_kv_dq=128,
-    )
     # SplashAttention requires Q pre-scaled by 1/sqrt(D)
     q_bhtd = (q_bthd.astype(jnp.float32) * (1.0 / math.sqrt(float(D)))).astype(q_bthd.dtype).transpose(0, 2, 1, 3)
     k_bhtd = k_bthd.transpose(0, 2, 1, 3)
@@ -500,13 +560,7 @@ def tpu_splash_gqa_attention(
 
         if fsdp_size > 1 and (Hq % fsdp_size == 0) and (Hk % fsdp_size == 0):
             hq_local = Hq // fsdp_size
-            kernel = tpu_splash.make_splash_mha(
-                tpu_splash.MultiHeadMask(masks=[mask] * hq_local),
-                head_shards=1,
-                q_seq_shards=1,
-                block_sizes=block_sizes,
-                interpret=interpret,
-            )
+            kernel = _get_cached_splash_kernel(T_q, T_kv, hq_local, is_eval=is_eval, interpret=interpret)
             spec_sh = P(data_axis, "fsdp", None, None)
             out_bhtd = _run_shard_map(
                 lambda ql, kl, vl: jax.vmap(kernel)(ql, kl, vl),
@@ -519,13 +573,7 @@ def tpu_splash_gqa_attention(
         if fsdp_size > 1 and (Hq % fsdp_size == 0) and (fsdp_size % Hk == 0):
             hq_local = Hq // fsdp_size
             chips_per_kv = fsdp_size // Hk
-            kernel = tpu_splash.make_splash_mha(
-                tpu_splash.MultiHeadMask(masks=[mask] * hq_local),
-                head_shards=1,
-                q_seq_shards=1,
-                block_sizes=block_sizes,
-                interpret=interpret,
-            )
+            kernel = _get_cached_splash_kernel(T_q, T_kv, hq_local, is_eval=is_eval, interpret=interpret)
             spec_q = P(data_axis, "fsdp", None, None)
             spec_kv = P(data_axis, None, None, None)
 
@@ -543,13 +591,7 @@ def tpu_splash_gqa_attention(
             )(q_bhtd, k_bhtd, v_bhtd)
             return out_bhtd.transpose(0, 2, 1, 3)
 
-        kernel = tpu_splash.make_splash_mha(
-            tpu_splash.MultiHeadMask(masks=[mask] * Hq),
-            head_shards=1,
-            q_seq_shards=1,
-            block_sizes=block_sizes,
-            interpret=interpret,
-        )
+        kernel = _get_cached_splash_kernel(T_q, T_kv, Hq, is_eval=is_eval, interpret=interpret)
         spec_d = P(data_axis, None, None, None)
         out_bhtd = _run_shard_map(
             lambda ql, kl, vl: jax.vmap(kernel)(ql, kl, vl),
@@ -559,13 +601,7 @@ def tpu_splash_gqa_attention(
         )(q_bhtd, k_bhtd, v_bhtd)
         return out_bhtd.transpose(0, 2, 1, 3)
 
-    kernel = tpu_splash.make_splash_mha(
-        tpu_splash.MultiHeadMask(masks=[mask] * Hq),
-        head_shards=1,
-        q_seq_shards=1,
-        block_sizes=block_sizes,
-        interpret=interpret,
-    )
+    kernel = _get_cached_splash_kernel(T_q, T_kv, Hq, is_eval=is_eval, interpret=interpret)
     out_bhtd = jax.vmap(kernel)(q_bhtd, k_bhtd, v_bhtd)
     return out_bhtd.transpose(0, 2, 1, 3)
 
@@ -577,6 +613,7 @@ def _helical_dot_product_attention(
     v_bthd: jax.Array,
     is_causal: bool,
     mesh: Optional[jax.sharding.Mesh] = None,
+    is_eval: bool = False,
 ) -> jax.Array:
     """Dispatch unmodified Pallas `splash_attention` on TPU (`128`-aligned causal) or XLA `dot_product_attention`."""
     _, T_q, _, _ = q_bthd.shape
@@ -589,7 +626,7 @@ def _helical_dot_product_attention(
         and jax.default_backend() == "tpu"
         and (T_q >= 128 and T_q % 128 == 0)
     ):
-        return tpu_splash_gqa_attention(q_bthd, k_bthd, v_bthd, mesh=mesh)
+        return tpu_splash_gqa_attention(q_bthd, k_bthd, v_bthd, mesh=mesh, is_eval=is_eval)
 
     return jax.nn.dot_product_attention(q_bthd, k_bthd, v_bthd, is_causal=is_causal)
 
@@ -600,6 +637,7 @@ def jax_helical_gqa_forward(
     x: jax.Array,
     return_diagnostics: bool = False,
     mesh: Optional[jax.sharding.Mesh] = None,
+    is_eval: bool = False,
 ) -> Tuple[jax.Array, Optional[Dict[str, jax.Array]]]:
     """Full causal forward pass for `x: (B, T, d_model)` matching `HelicalStateGatedGQA.forward`."""
     if cfg.split_bf16 and x.dtype == jnp.float16:
@@ -619,7 +657,7 @@ def jax_helical_gqa_forward(
     inv_freq = _inv_freq_128(cfg.rope_base)
 
     q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock, lambdas, inv_freq)
-    attn_out = _helical_dot_product_attention(cfg, q_128, k_128, v_128, is_causal=True, mesh=mesh)
+    attn_out = _helical_dot_product_attention(cfg, q_128, k_128, v_128, is_causal=True, mesh=mesh, is_eval=is_eval)
 
     if cfg.clock_mode != "fox":
         out_btd = rotate_output_forward_128(attn_out, clock, inv_freq, cfg.n_heads, cfg.n_kv_heads)

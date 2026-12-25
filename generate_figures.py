@@ -283,7 +283,11 @@ def build_fig3_clock_hierarchy(data: dict, out_path: Path) -> None:
         svg.append(f'<line x1="{xx:.1f}" y1="{y_hi:.1f}" x2="{xx:.1f}" y2="{y_lo:.1f}" stroke="#0f766e" stroke-width="1.4"/>')
         svg.append(f'<circle cx="{xx:.1f}" cy="{yy:.1f}" r="3.8" fill="#0f766e"/>')
 
-    svg.append(f'<text x="{ax_x + ax_w/2:.1f}" y="{ax_y+ax_h+40}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Transformer Layer Depth (3.6× Subword → Discourse Compression)</text>')
+    layer_avg_ratio = float(g_mean[0] / np.min(g_mean))
+    svg.append(
+        f'<text x="{ax_x + ax_w/2:.1f}" y="{ax_y+ax_h+40}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">'
+        f'Transformer Layer Depth ({layer_avg_ratio:.1f}× Subword → Discourse Compression)</text>'
+    )
 
     # Panel B: Clause / Punctuation Boundary Ratio
     bx_x, bx_y, bx_w, bx_h = 510, 55, 380, 240

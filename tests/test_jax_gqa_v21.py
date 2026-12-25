@@ -11,6 +11,7 @@ import torch
 from state_gated_rope.gqa_v21 import HelicalStateGatedGQA, chunked_gqa_ema_prev_scan
 from state_gated_rope.jax_gqa_v21 import (
     JaxHelicalGQAConfig,
+    init_jax_helical_gqa_params,
     init_jax_helical_kv_cache,
     jax_associative_ema_prev_scan,
     jax_chunked_mxu_ema_prev_scan,
@@ -133,3 +134,32 @@ def test_jax_bf16_dekker_124_4_parity_and_fp16_guard() -> None:
 
     with pytest.raises(ValueError, match="bf16 or fp32"):
         jax_helical_gqa_forward(cfg, jax_params, jnp.zeros((1, 4, 512), dtype=jnp.float16))
+
+
+def test_jax_multi_vault_linear_clock_bias_matches_pytorch() -> None:
+    pt_attn = HelicalStateGatedGQA(
+        d_model=512,
+        n_heads=4,
+        n_kv_heads=4,
+        d_gate=16,
+        clock_mode="linear",
+        n_zero_floor_groups=2,
+    )
+    j_cfg = JaxHelicalGQAConfig(
+        d_model=512,
+        n_heads=4,
+        n_kv_heads=4,
+        d_gate=16,
+        clock_mode="linear",
+        n_zero_floor_groups=2,
+    )
+    j_params = init_jax_helical_gqa_params(j_cfg, jax.random.PRNGKey(0))
+    expected = np.array([-4.5, -3.5, -1.5, 2.0], dtype=np.float32)
+    assert np.allclose(pt_attn.gate_bias.detach().numpy(), expected, atol=1e-6)
+    assert np.allclose(np.asarray(j_params["gate_bias"]), expected, atol=1e-6)
+
+    with pytest.raises(ValueError, match="n_zero_floor_groups"):
+        JaxHelicalGQAConfig(d_model=512, n_heads=4, n_kv_heads=2, clock_mode="linear", n_zero_floor_groups=-1)
+    with pytest.raises(ValueError, match="n_zero_floor_groups"):
+        JaxHelicalGQAConfig(d_model=512, n_heads=4, n_kv_heads=2, clock_mode="ema", n_zero_floor_groups=3)
+

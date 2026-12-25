@@ -48,7 +48,7 @@
 <circle cx="395.7" cy="262.3" r="3.8" fill="#0f766e"/>
 <line x1="427.0" y1="221.4" x2="427.0" y2="244.2" stroke="#0f766e" stroke-width="1.4"/>
 <circle cx="427.0" cy="232.8" r="3.8" fill="#0f766e"/>
-<text x="255.0" y="335" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Transformer Layer Depth (3.6× Subword → Discourse Compression)</text>
+<text x="255.0" y="335" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Transformer Layer Depth (3.3× Subword → Discourse Compression)</text>
 <text x="510" y="28" font-size="13.5" font-weight="700" fill="#111827">B. Clause / Punctuation Boundary Lift (g_boundary / g_span)</text>
 <rect x="510" y="55" width="380" height="240" fill="#fafafa" stroke="#d1d5db"/>
 <line x1="510" y1="280.9" x2="890" y2="280.9" stroke="#9ca3af" stroke-dasharray="4,3"/>

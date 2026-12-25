@@ -1,6 +1,6 @@
 """v2.1 Production Grouped-Query Attention (`d_head = 128`) Helical State-Gated RoPE (`1.3B–70B` Scale).
 
-Implements all five scaling upgrades identified across the `124M` 20-run (`10.0B`-token) & 11-checkpoint `16k` audit:
+Implements all five scaling upgrades identified across the `124M` 23-run (`11.5B`-token) & 12-architecture `16k` audit:
 1. **GQA KV-Group Clock Sharing + Single Fused `W_qkvu` GEMM (`< 0.3%` total param overhead, `0` dead weights):**
    Each KV group (`G = H_q // H_kv` Query heads sharing `1` K/V head) shares one semantic clock `(S_{t,k}, C_{t,k})`.
    `Q` and `K` project strictly `124` content channels/head (`62` rotary planes), `V` projects all `128` channels/head
@@ -128,7 +128,10 @@ def _gqa_kv_decode_sdpa(
     max_cache_len = k_cache.shape[2]
     device = q_128.device
     if fixed_kv_len is not None:
-        p_rhs: Any = pos_tensor.to(device=device).view(-1, 1, 1, 1) if pos_tensor is not None else start_pos
+        if pos_tensor is not None:
+            p_rhs: Any = pos_tensor.to(device=device).clamp(min=0).view(-1, 1, 1, 1)
+        else:
+            p_rhs = max(0, start_pos)
         mask_1 = torch.arange(fixed_kv_len, device=device).view(1, 1, 1, fixed_kv_len) <= p_rhs
         return _gqa_sdpa(
             q_128,
@@ -288,18 +291,19 @@ if HAS_TRITON:
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
         is_content_qk = offs_p[None, :] < 62
         is_hi_pair = offs_p[None, :] == 62
 
-        c_off = (b * H_KV + hk) * T + offs_t
+        c_off = (b * H_KV + hk) * T + offs_t64
         c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
         lam = tl.load(LAM_ptr + hk).to(tl.float32)
 
@@ -322,12 +326,12 @@ if HAS_TRITON:
             z_lo = tl.zeros_like(z_full)
         z_pair = tl.where(is_hi_pair, z_hi[:, None], z_lo[:, None])
 
-        row_base = b * stride_qb + offs_t[:, None] * stride_qt
-        p2 = 2 * offs_p[None, :]
+        row_base = b * stride_qb + offs_t64[:, None] * stride_qt
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
 
         # K: [124*H_Q + hk*124 .. +124] -> (B, H_KV, T, 128)
         k_in = row_base + (124 * H_Q + hk * 124) + p2
-        k_out = ((b * H_KV + hk) * T + offs_t[:, None]) * 128 + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
         k0 = tl.load(QKV_ptr + k_in, mask=mask & is_content_qk, other=0.0).to(tl.float32)
         k1 = tl.load(QKV_ptr + k_in + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
         kc0 = k0 * cos_p - k1 * sin_p
@@ -346,7 +350,7 @@ if HAS_TRITON:
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
             q_in = row_base + hq * 124 + p2
-            q_out = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
             q0 = tl.load(QKV_ptr + q_in, mask=mask & is_content_qk, other=0.0).to(tl.float32)
             q1 = tl.load(QKV_ptr + q_in + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
             qc0 = (q0 * cos_p - q1 * sin_p) * scale_q
@@ -380,18 +384,19 @@ if HAS_TRITON:
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
         is_content_qk = offs_p[None, :] < 62
         is_hi_pair = offs_p[None, :] == 62
 
-        c_off = (b * H_KV + hk) * T + offs_t
+        c_off = (b * H_KV + hk) * T + offs_t64
         c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
         lam = tl.load(LAM_ptr + hk).to(tl.float32)
         freq = tl.load(F_ptr + offs_p).to(tl.float32)
@@ -404,13 +409,13 @@ if HAS_TRITON:
             cos_p = 1.0
             sin_p = 0.0
 
-        row_in = b * stride_qb + offs_t[:, None] * stride_qt
-        row_dout = b * stride_dqb + offs_t[:, None] * stride_dqt
-        p2 = 2 * offs_p[None, :]
+        row_in = b * stride_qb + offs_t64[:, None] * stride_qt
+        row_dout = b * stride_dqb + offs_t64[:, None] * stride_dqt
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
 
         # K backward
         k_off = (124 * H_Q + hk * 124) + p2
-        k_out = ((b * H_KV + hk) * T + offs_t[:, None]) * 128 + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
         k0 = tl.load(QKV_ptr + row_in + k_off, mask=mask & is_content_qk, other=0.0).to(tl.float32)
         k1 = tl.load(QKV_ptr + row_in + k_off + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
         dky0 = tl.load(DK_ptr + k_out, mask=mask, other=0.0).to(tl.float32)
@@ -442,7 +447,7 @@ if HAS_TRITON:
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
             q_off = hq * 124 + p2
-            q_out = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
             q0 = tl.load(QKV_ptr + row_in + q_off, mask=mask & is_content_qk, other=0.0).to(tl.float32)
             q1 = tl.load(QKV_ptr + row_in + q_off + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
             dqy0 = tl.load(DQ_ptr + q_out, mask=mask, other=0.0).to(tl.float32)
@@ -473,26 +478,27 @@ if HAS_TRITON:
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
 
-        c = tl.load(C_ptr + (b * H_KV + hk) * T + offs_t, mask=mask_t, other=0.0).to(tl.float32)
+        c = tl.load(C_ptr + (b * H_KV + hk) * T + offs_t64, mask=mask_t, other=0.0).to(tl.float32)
         freq = tl.load(F_ptr + offs_p).to(tl.float32)
         phi = c[:, None] * freq[None, :]
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
 
-        p2 = 2 * offs_p[None, :]
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
-            in_base = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
-            out_base = ((b * T + offs_t[:, None]) * H_Q + hq) * 128 + p2
+            in_base = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
+            out_base = ((b * T + offs_t64[:, None]) * H_Q + hq) * 128 + p2
             x0 = tl.load(X_ptr + in_base, mask=mask, other=0.0).to(tl.float32)
             x1 = tl.load(X_ptr + in_base + 1, mask=mask, other=0.0).to(tl.float32)
             tl.store(Y_ptr + out_base, x0 * cos_p - x1 * sin_p, mask=mask)
@@ -513,28 +519,29 @@ if HAS_TRITON:
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
 
-        c_off = (b * H_KV + hk) * T + offs_t
+        c_off = (b * H_KV + hk) * T + offs_t64
         c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
         freq = tl.load(F_ptr + offs_p).to(tl.float32)
         phi = c[:, None] * freq[None, :]
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
 
-        p2 = 2 * offs_p[None, :]
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
         dphi_acc = tl.zeros([BLOCK_T, 64], dtype=tl.float32)
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
-            in_base = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
-            out_base = ((b * T + offs_t[:, None]) * H_Q + hq) * 128 + p2
+            in_base = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
+            out_base = ((b * T + offs_t64[:, None]) * H_Q + hq) * 128 + p2
             x0 = tl.load(X_ptr + in_base, mask=mask, other=0.0).to(tl.float32)
             x1 = tl.load(X_ptr + in_base + 1, mask=mask, other=0.0).to(tl.float32)
             dy0 = tl.load(DY_ptr + out_base, mask=mask, other=0.0).to(tl.float32)
@@ -582,8 +589,8 @@ if HAS_TRITON:
         SPLIT_BF16: tl.constexpr,
     ):
         """Single-pass T=1 GQA decode: EMA/linear/FoX clock + role-split floor + SFU trig + Dekker Q/K + KV-cache write."""
-        b = tl.program_id(0)
-        hk = tl.program_id(1)
+        b = tl.program_id(0).to(tl.int64)
+        hk = tl.program_id(1).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
         QKV_DIM: tl.constexpr = 124 * H_Q + 252 * H_KV
         pos = tl.load(POS_ptr + (b if PER_BATCH_POS else 0)).to(tl.int64)
@@ -660,7 +667,7 @@ if HAS_TRITON:
 
         # 4. Rotate K (124+4) and V (128, -phi) directly into KV cache at POS_ptr (bounds-masked against max_cache_len)
         valid_pos = (offs_p < 64) & pos_ok
-        p2 = 2 * offs_p
+        p2 = (2 * offs_p).to(tl.int64)
         row_in = b * stride_qkvu_b
         kv_cache_off = b * stride_kcache_b + hk * stride_kcache_h + pos * stride_kcache_t + p2
 
@@ -703,12 +710,13 @@ if HAS_TRITON:
         """Matched fused Triton RoPE forward kernel for fair `StandardRoPEGQA` baseline comparisons."""
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
         ROW_DIM: tl.constexpr = 128 * (H_Q + 2 * H_KV)
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
@@ -718,11 +726,11 @@ if HAS_TRITON:
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
 
-        row_base = (b * T + offs_t[:, None]) * ROW_DIM
-        p2 = 2 * offs_p[None, :]
+        row_base = (b * T + offs_t64[:, None]) * ROW_DIM
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
 
         k_in = row_base + (128 * H_Q + hk * 128) + p2
-        k_out = ((b * H_KV + hk) * T + offs_t[:, None]) * 128 + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
         k0 = tl.load(QKV_ptr + k_in, mask=mask, other=0.0).to(tl.float32)
         k1 = tl.load(QKV_ptr + k_in + 1, mask=mask, other=0.0).to(tl.float32)
         tl.store(K_ptr + k_out, k0 * cos_p - k1 * sin_p, mask=mask)
@@ -737,7 +745,7 @@ if HAS_TRITON:
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
             q_in = row_base + hq * 128 + p2
-            q_out = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
             q0 = tl.load(QKV_ptr + q_in, mask=mask, other=0.0).to(tl.float32)
             q1 = tl.load(QKV_ptr + q_in + 1, mask=mask, other=0.0).to(tl.float32)
             tl.store(Q_ptr + q_out, q0 * cos_p - q1 * sin_p, mask=mask)
@@ -757,12 +765,13 @@ if HAS_TRITON:
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
-        b = pid_bhk // H_KV
-        hk = pid_bhk % H_KV
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
         ROW_DIM: tl.constexpr = 128 * (H_Q + 2 * H_KV)
 
         offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
         offs_p = tl.arange(0, 64)
         mask_t = offs_t < T
         mask = mask_t[:, None]
@@ -772,11 +781,11 @@ if HAS_TRITON:
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
 
-        row_base = (b * T + offs_t[:, None]) * ROW_DIM
-        p2 = 2 * offs_p[None, :]
+        row_base = (b * T + offs_t64[:, None]) * ROW_DIM
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
 
         k_in = row_base + (128 * H_Q + hk * 128) + p2
-        k_out = ((b * H_KV + hk) * T + offs_t[:, None]) * 128 + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
         dky0 = tl.load(DK_ptr + k_out, mask=mask, other=0.0).to(tl.float32)
         dky1 = tl.load(DK_ptr + k_out + 1, mask=mask, other=0.0).to(tl.float32)
         tl.store(DQKV_ptr + k_in, dky0 * cos_p + dky1 * sin_p, mask=mask)
@@ -789,7 +798,7 @@ if HAS_TRITON:
         for g_i in tl.static_range(G):
             hq = hk * G + g_i
             q_in = row_base + hq * 128 + p2
-            q_out = ((b * H_Q + hq) * T + offs_t[:, None]) * 128 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
             dqy0 = tl.load(DQ_ptr + q_out, mask=mask, other=0.0).to(tl.float32)
             dqy1 = tl.load(DQ_ptr + q_out + 1, mask=mask, other=0.0).to(tl.float32)
             tl.store(DQKV_ptr + q_in, dqy0 * cos_p + dqy1 * sin_p, mask=mask)
@@ -811,29 +820,35 @@ if HAS_TRITON:
         H_KV: tl.constexpr,
         G: tl.constexpr,
         PER_BATCH_POS: tl.constexpr,
+        USE_ROPE: tl.constexpr = True,
     ):
-        """Matched fused single-kernel T=1 RoPE + KV-cache-write decode for `StandardRoPEGQA`."""
-        b = tl.program_id(0)
-        hk = tl.program_id(1)
+        """Matched fused single-kernel T=1 RoPE/NoPE + KV-cache-write decode for `StandardRoPEGQA`."""
+        b = tl.program_id(0).to(tl.int64)
+        hk = tl.program_id(1).to(tl.int64)
         H_Q: tl.constexpr = H_KV * G
 
         pos = tl.load(POS_ptr + (b if PER_BATCH_POS else 0)).to(tl.int64)
         offs_p = tl.arange(0, 64)
         valid_pos = (offs_p < 64) & (pos >= 0) & (pos < max_cache_len)
-        freq = tl.load(F_ptr + offs_p).to(tl.float32)
-        phi = pos.to(tl.float32) * freq
-        cos_p = tl.cos(phi)
-        sin_p = tl.sin(phi)
+        if USE_ROPE:
+            freq = tl.load(F_ptr + offs_p).to(tl.float32)
+            phi = pos.to(tl.float32) * freq
+            cos_p = tl.cos(phi)
+            sin_p = tl.sin(phi)
 
-        p2 = 2 * offs_p
+        p2 = (2 * offs_p).to(tl.int64)
         row_in = b * stride_qkv_b
         kv_off = b * stride_kcache_b + hk * stride_kcache_h + pos * stride_kcache_t + p2
 
         k_in = row_in + (128 * H_Q + hk * 128) + p2
-        k0 = tl.load(QKV_ptr + k_in).to(tl.float32)
-        k1 = tl.load(QKV_ptr + k_in + 1).to(tl.float32)
-        tl.store(KCACHE_ptr + kv_off, k0 * cos_p - k1 * sin_p, mask=valid_pos)
-        tl.store(KCACHE_ptr + kv_off + 1, k0 * sin_p + k1 * cos_p, mask=valid_pos)
+        if USE_ROPE:
+            k0 = tl.load(QKV_ptr + k_in).to(tl.float32)
+            k1 = tl.load(QKV_ptr + k_in + 1).to(tl.float32)
+            tl.store(KCACHE_ptr + kv_off, k0 * cos_p - k1 * sin_p, mask=valid_pos)
+            tl.store(KCACHE_ptr + kv_off + 1, k0 * sin_p + k1 * cos_p, mask=valid_pos)
+        else:
+            tl.store(KCACHE_ptr + kv_off, tl.load(QKV_ptr + k_in), mask=valid_pos)
+            tl.store(KCACHE_ptr + kv_off + 1, tl.load(QKV_ptr + k_in + 1), mask=valid_pos)
 
         v_in = row_in + (128 * (H_Q + H_KV) + hk * 128) + p2
         tl.store(VCACHE_ptr + kv_off, tl.load(QKV_ptr + v_in), mask=valid_pos)
@@ -843,10 +858,14 @@ if HAS_TRITON:
             hq = hk * G + g_i
             q_in = row_in + hq * 128 + p2
             q_out = (b * H_Q + hq) * 128 + p2
-            q0 = tl.load(QKV_ptr + q_in).to(tl.float32)
-            q1 = tl.load(QKV_ptr + q_in + 1).to(tl.float32)
-            tl.store(Q_OUT_ptr + q_out, q0 * cos_p - q1 * sin_p)
-            tl.store(Q_OUT_ptr + q_out + 1, q0 * sin_p + q1 * cos_p)
+            if USE_ROPE:
+                q0 = tl.load(QKV_ptr + q_in).to(tl.float32)
+                q1 = tl.load(QKV_ptr + q_in + 1).to(tl.float32)
+                tl.store(Q_OUT_ptr + q_out, q0 * cos_p - q1 * sin_p)
+                tl.store(Q_OUT_ptr + q_out + 1, q0 * sin_p + q1 * cos_p)
+            else:
+                tl.store(Q_OUT_ptr + q_out, tl.load(QKV_ptr + q_in))
+                tl.store(Q_OUT_ptr + q_out + 1, tl.load(QKV_ptr + q_in + 1))
 
 
 # ---------------------------------------------------------------------------
@@ -914,7 +933,7 @@ def _pytorch_gqa_qkvu_124_4_ref(
     return (
         torch.cat([q_rot, q_tail], dim=-1).contiguous(),
         torch.cat([k_rot, k_tail], dim=-1).contiguous(),
-        v_rot.contiguous(),
+        v_rot.clone(memory_format=torch.contiguous_format),
     )
 
 
@@ -1285,7 +1304,7 @@ def _std_gqa_rope_128_fwd_op(
     kf = k_r.view(B, T, h_kv, 64, 2).permute(0, 2, 1, 3, 4).float()
     q_rot = torch.stack([qf[..., 0] * cos_p - qf[..., 1] * sin_p, qf[..., 0] * sin_p + qf[..., 1] * cos_p], dim=-1).flatten(-2)
     k_rot = torch.stack([kf[..., 0] * cos_p - kf[..., 1] * sin_p, kf[..., 0] * sin_p + kf[..., 1] * cos_p], dim=-1).flatten(-2)
-    v_out = v_r.view(B, T, h_kv, 128).transpose(1, 2).contiguous()
+    v_out = v_r.view(B, T, h_kv, 128).transpose(1, 2).clone(memory_format=torch.contiguous_format)
     return q_rot.to(qkv.dtype).contiguous(), k_rot.to(qkv.dtype).contiguous(), v_out
 
 
@@ -1463,13 +1482,19 @@ class HelicalStateGatedGQA(nn.Module):
             self.register_parameter("alpha", None)
             self.register_parameter("eps_logit", None)
             if n_kv_heads == 1:
-                init_bias = torch.tensor([0.0])
-            elif n_kv_heads == 2:
-                init_bias = torch.tensor([-4.5, 2.0])
+                init_bias = torch.tensor([-4.5 if self.n_vault_groups >= 1 else 0.0])
+            elif self.n_vault_groups >= n_kv_heads:
+                init_bias = torch.linspace(-4.5, -3.5, steps=n_kv_heads)
             else:
-                init_bias = torch.cat(
-                    [torch.tensor([-4.5]), torch.linspace(-1.5, 0.0, steps=n_kv_heads - 2), torch.tensor([2.0])], dim=0
+                nv = self.n_vault_groups
+                vault_b = (
+                    torch.tensor([-4.5])
+                    if nv == 1
+                    else (torch.linspace(-4.5, -3.5, steps=nv) if nv > 1 else torch.empty(0))
                 )
+                n_mid = n_kv_heads - nv - 1
+                mid_b = torch.linspace(-1.5, 0.0, steps=n_mid) if n_mid > 0 else torch.empty(0)
+                init_bias = torch.cat([vault_b, mid_b, torch.tensor([2.0])], dim=0)
             self.gate_bias = nn.Parameter(init_bias)
         else:
             # Authentic Forgetting Transformer (Lin et al., 2025) GQA control: g_{t,k} = -log f_{t,k} = softplus(-(w_k^T x_t + b_k)), no RoPE
@@ -1549,9 +1574,6 @@ class HelicalStateGatedGQA(nn.Module):
         B, _, T, _ = q_128.shape
         orig = float(self.vault_orig_max_len)
         if T == 1 and pos_tensor is not None:
-            max_p = int(pos_tensor.max().item())
-            if max_p + 1 <= self.vault_orig_max_len:
-                return q_128
             pos_f = pos_tensor.to(device=q_128.device, dtype=torch.float32)
             pos_view = pos_f.view(B, 1, 1, 1) if (pos_f.numel() == B and B > 1) else pos_f.view(1, 1, 1, 1)
         else:
@@ -1668,8 +1690,16 @@ class HelicalStateGatedGQA(nn.Module):
             assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkvu_c = qkvu.contiguous()
             if pos_tensor is not None:
-                if pos_tensor.device != x.device and torch.cuda.is_current_stream_capturing():
+                is_capturing = torch.cuda.is_current_stream_capturing()
+                if pos_tensor.device != x.device and is_capturing:
                     raise ValueError("pos_tensor must already reside on CUDA device during CUDA stream capture.")
+                if fixed_kv_len is None and not is_capturing:
+                    p_min = int(pos_tensor.min().item())
+                    p_max = int(pos_tensor.max().item())
+                    if p_min < 0 or p_max >= max_cache_len:
+                        raise ValueError(
+                            f"pos_tensor values [{p_min}, {p_max}] out of bounds for max_seq_len={max_cache_len}"
+                        )
                 pos_dev = pos_tensor.to(device=x.device, dtype=torch.int64).contiguous()
             else:
                 pos_dev = torch.tensor([start_pos], device=x.device, dtype=torch.int64)
@@ -1733,7 +1763,8 @@ class HelicalStateGatedGQA(nn.Module):
         write_pos = start_pos
         if T == 1 and pos_tensor is not None:
             if pos_tensor.numel() == B and B > 1:
-                per_batch_write = [int(pos_tensor[bi].item()) for bi in range(B)]
+                pos_flat = pos_tensor.reshape(-1)
+                per_batch_write = [int(pos_flat[bi].item()) for bi in range(B)]
                 for bi, pi in enumerate(per_batch_write):
                     if not (0 <= pi < max_cache_len):
                         raise ValueError(f"pos_tensor[{bi}]={pi} out of bounds for max_seq_len={max_cache_len}")
@@ -1797,6 +1828,7 @@ class StandardRoPEGQA(nn.Module):
         n_heads: int = 16,
         n_kv_heads: int = 4,
         rope_base: float = 500_000.0,
+        use_rope: bool = True,
     ) -> None:
         super().__init__()
         assert d_model % n_heads == 0 and d_model // n_heads == 128 and n_heads % n_kv_heads == 0
@@ -1805,6 +1837,10 @@ class StandardRoPEGQA(nn.Module):
         self.n_kv_heads = n_kv_heads
         self.group_size = n_heads // n_kv_heads
         self.d_head = 128
+        self.use_rope = bool(use_rope)
+        self.nope_mscale: bool = False
+        self.nope_orig_max_len: int = 4096
+        self.nope_mscale_beta: float = 0.1
 
         self.qkv_dim = 128 * (n_heads + 2 * n_kv_heads)
         self.qkv = nn.Linear(d_model, self.qkv_dim, bias=False)
@@ -1818,9 +1854,44 @@ class StandardRoPEGQA(nn.Module):
         self.inv_freq = self.inv_freq.to(dtype=torch.float32)
         return ret
 
+    def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 4096, beta: float = 0.1) -> None:
+        """Enable or disable optional Llama-4-style causal query temperature scaling on NoPE attention."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        self.nope_mscale = bool(enabled)
+        self.nope_orig_max_len = int(orig_max_len)
+        self.nope_mscale_beta = float(beta)
+
+    def _apply_nope_mscale(
+        self,
+        q: torch.Tensor,
+        start_pos: int,
+        pos_tensor: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        if not self.nope_mscale or self.use_rope:
+            return q
+        B, _, T, _ = q.shape
+        orig = float(self.nope_orig_max_len)
+        if T == 1 and pos_tensor is not None:
+            pos_f = pos_tensor.to(device=q.device, dtype=torch.float32)
+            pos_view = pos_f.view(B, 1, 1, 1) if (pos_f.numel() == B and B > 1) else pos_f.view(1, 1, 1, 1)
+        else:
+            if start_pos + T <= self.nope_orig_max_len:
+                return q
+            pos_view = torch.arange(start_pos, start_pos + T, device=q.device, dtype=torch.float32).view(1, 1, T, 1)
+        pos_safe = pos_view.clamp(min=0.0)
+        q_temp = 1.0 + float(self.nope_mscale_beta) * torch.log(torch.floor(pos_safe / orig) + 1.0)
+        return (q.float() * q_temp).to(q.dtype)
+
     def forward(self, x: torch.Tensor, return_diagnostics: bool = False) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         B, T, D = x.shape
-        q, k, v = _std_gqa_rope_128_fwd_op(self.qkv(x), self.inv_freq.float(), self.n_heads, self.n_kv_heads)
+        if self.use_rope:
+            q, k, v = _std_gqa_rope_128_fwd_op(self.qkv(x), self.inv_freq.float(), self.n_heads, self.n_kv_heads)
+        else:
+            q_r, k_r, v_r = self.qkv(x).split([128 * self.n_heads, 128 * self.n_kv_heads, 128 * self.n_kv_heads], dim=-1)
+            q = self._apply_nope_mscale(q_r.view(B, T, self.n_heads, 128).transpose(1, 2), 0)
+            k = k_r.view(B, T, self.n_kv_heads, 128).transpose(1, 2)
+            v = v_r.view(B, T, self.n_kv_heads, 128).transpose(1, 2)
         attn_out = _gqa_sdpa(q, k, v, is_causal=True)
         return self.o_proj(attn_out.transpose(1, 2).contiguous().view(B, T, D)), None
 
@@ -1842,8 +1913,16 @@ class StandardRoPEGQA(nn.Module):
             assert k_cache.stride() == v_cache.stride() and k_cache.stride(-1) == 1, "k_cache/v_cache must share contiguous last-dim strides"
             qkv_c = qkv.contiguous()
             if pos_tensor is not None:
-                if pos_tensor.device != x.device and torch.cuda.is_current_stream_capturing():
+                is_capturing = torch.cuda.is_current_stream_capturing()
+                if pos_tensor.device != x.device and is_capturing:
                     raise ValueError("pos_tensor must already reside on CUDA device during CUDA stream capture.")
+                if fixed_kv_len is None and not is_capturing:
+                    p_min = int(pos_tensor.min().item())
+                    p_max = int(pos_tensor.max().item())
+                    if p_min < 0 or p_max >= max_cache_len:
+                        raise ValueError(
+                            f"pos_tensor values [{p_min}, {p_max}] out of bounds for max_seq_len={max_cache_len}"
+                        )
                 pos_dev = pos_tensor.to(device=x.device, dtype=torch.int64).contiguous()
             else:
                 pos_dev = torch.tensor([start_pos], device=x.device, dtype=torch.int64)
@@ -1864,7 +1943,10 @@ class StandardRoPEGQA(nn.Module):
                 H_KV=self.n_kv_heads,
                 G=self.group_size,
                 PER_BATCH_POS=per_batch_pos,
+                USE_ROPE=self.use_rope,
             )
+            if not self.use_rope and self.nope_mscale:
+                q_out = self._apply_nope_mscale(q_out, start_pos, pos_tensor=pos_dev)
             attn_out = _gqa_kv_decode_sdpa(
                 q_out, k_cache, v_cache, start_pos, pos_dev if pos_tensor is not None else None, fixed_kv_len
             )
@@ -1874,7 +1956,8 @@ class StandardRoPEGQA(nn.Module):
         write_pos = start_pos
         if T == 1 and pos_tensor is not None:
             if pos_tensor.numel() == B and B > 1:
-                per_batch_write = [int(pos_tensor[bi].item()) for bi in range(B)]
+                pos_flat = pos_tensor.reshape(-1)
+                per_batch_write = [int(pos_flat[bi].item()) for bi in range(B)]
                 for bi, pi in enumerate(per_batch_write):
                     if not (0 <= pi < max_cache_len):
                         raise ValueError(f"pos_tensor[{bi}]={pi} out of bounds for max_seq_len={max_cache_len}")
@@ -1887,18 +1970,24 @@ class StandardRoPEGQA(nn.Module):
 
         end_pos = start_pos + T
         q_r, k_r, v_r = qkv.split([128 * self.n_heads, 128 * self.n_kv_heads, 128 * self.n_kv_heads], dim=-1)
-        if T == 1 and pos_tensor is not None and pos_tensor.numel() == B and B > 1:
-            pos = pos_tensor.to(device=x.device, dtype=torch.float32).view(B, 1, 1, 1)
-        elif T == 1 and pos_tensor is not None:
-            pos = pos_tensor.to(device=x.device, dtype=torch.float32).view(1, 1, 1, 1)
+        if self.use_rope:
+            if T == 1 and pos_tensor is not None and pos_tensor.numel() == B and B > 1:
+                pos = pos_tensor.to(device=x.device, dtype=torch.float32).view(B, 1, 1, 1)
+            elif T == 1 and pos_tensor is not None:
+                pos = pos_tensor.to(device=x.device, dtype=torch.float32).view(1, 1, 1, 1)
+            else:
+                pos = torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
+            phi = pos * self.inv_freq.float().view(1, 1, 1, 64)
+            cos_p, sin_p = torch.cos(phi), torch.sin(phi)
+            qf = q_r.view(B, T, self.n_heads, 64, 2).permute(0, 2, 1, 3, 4).float()
+            kf = k_r.view(B, T, self.n_kv_heads, 64, 2).permute(0, 2, 1, 3, 4).float()
+            q_rot = torch.stack([qf[..., 0] * cos_p - qf[..., 1] * sin_p, qf[..., 0] * sin_p + qf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
+            k_rot = torch.stack([kf[..., 0] * cos_p - kf[..., 1] * sin_p, kf[..., 0] * sin_p + kf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
         else:
-            pos = torch.arange(start_pos, end_pos, device=x.device, dtype=torch.float32).view(1, 1, T, 1)
-        phi = pos * self.inv_freq.float().view(1, 1, 1, 64)
-        cos_p, sin_p = torch.cos(phi), torch.sin(phi)
-        qf = q_r.view(B, T, self.n_heads, 64, 2).permute(0, 2, 1, 3, 4).float()
-        kf = k_r.view(B, T, self.n_kv_heads, 64, 2).permute(0, 2, 1, 3, 4).float()
-        q_rot = torch.stack([qf[..., 0] * cos_p - qf[..., 1] * sin_p, qf[..., 0] * sin_p + qf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
-        k_rot = torch.stack([kf[..., 0] * cos_p - kf[..., 1] * sin_p, kf[..., 0] * sin_p + kf[..., 1] * cos_p], dim=-1).flatten(-2).to(qkv.dtype)
+            q_rot = self._apply_nope_mscale(
+                q_r.view(B, T, self.n_heads, 128).transpose(1, 2), start_pos, pos_tensor=pos_tensor
+            )
+            k_rot = k_r.view(B, T, self.n_kv_heads, 128).transpose(1, 2)
         v_t = v_r.view(B, T, self.n_kv_heads, 128).transpose(1, 2)
         if per_batch_write is not None:
             for bi, pi in enumerate(per_batch_write):
@@ -1936,7 +2025,10 @@ class GQARMSNorm(nn.Module):
         return (xf * torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + self.eps)).to(x.dtype) * self.weight
 
 
-def resolve_gqa_layer_arm(arm: str, layer_idx: int) -> str:
+def resolve_gqa_layer_arm(arm: str, layer_idx: int, n_layers: Optional[int] = None) -> str:
+    if arm == "irope_3to1_gqa":
+        is_nope = ((layer_idx + 1) % 4 == 0) or (n_layers is not None and n_layers < 4 and layer_idx == n_layers - 1)
+        return "standard_gqa_nope" if is_nope else "standard_gqa_rope"
     if arm == "split_ema2_linear_gqa":
         return "helical_gqa_v21" if layer_idx < 2 else "linear_gqa_v21"
     return arm
@@ -1978,7 +2070,9 @@ class GQASwiGLUBlock(nn.Module):
                 clock_mode="fox",
             )
         elif arm == "standard_gqa_rope":
-            self.attn = StandardRoPEGQA(d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, rope_base=rope_base)
+            self.attn = StandardRoPEGQA(d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, rope_base=rope_base, use_rope=True)
+        elif arm == "standard_gqa_nope":
+            self.attn = StandardRoPEGQA(d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, rope_base=rope_base, use_rope=False)
         else:
             raise ValueError(f"Unknown GQA arm: {arm!r}")
         self.norm2 = GQARMSNorm(d_model)
@@ -2031,14 +2125,14 @@ def _gqa_layer_param_deltas(cfg: GQAScaleConfig, arm: str) -> int:
     )
     total_diff = 0
     for li in range(cfg.n_layers):
-        l_arm = resolve_gqa_layer_arm(arm, li)
+        l_arm = resolve_gqa_layer_arm(arm, li, n_layers=cfg.n_layers)
         if l_arm == "helical_gqa_v21":
             total_diff += p_ema - p_std
         elif l_arm == "linear_gqa_v21":
             total_diff += p_lin - p_std
         elif l_arm == "fox_dekker_gqa":
             total_diff += p_fox - p_std
-        elif l_arm != "standard_gqa_rope":
+        elif l_arm not in ("standard_gqa_rope", "standard_gqa_nope"):
             raise ValueError(f"Unknown GQA layer arm: {l_arm!r}")
     return total_diff
 
@@ -2052,7 +2146,7 @@ def compute_gqa_matched_layer_dffs(cfg: GQAScaleConfig, arm: str, align: int = 1
     (`< 0.007%` at 350M, `< 0.0042%` at 1.2B, and bit-for-bit identical `5488` across all 24 layers on 1.2B `helical_gqa_v21`).
     """
     n_layers = max(1, cfg.n_layers)
-    if not cfg.param_match or arm == "standard_gqa_rope":
+    if not cfg.param_match or arm in ("standard_gqa_rope", "standard_gqa_nope", "irope_3to1_gqa"):
         return [cfg.base_d_ff] * n_layers
     total_diff = _gqa_layer_param_deltas(cfg, arm)
     eff_align = align if (align > 1 and cfg.base_d_ff % align == 0) else 1
@@ -2068,7 +2162,7 @@ def compute_gqa_matched_layer_dffs(cfg: GQAScaleConfig, arm: str, align: int = 1
 
 def compute_gqa_matched_dff(cfg: GQAScaleConfig, arm: str, align: int = 16) -> int:
     """Nominal TensorCore-aligned (`mod 16 == 0`) SwiGLU `d_ff` for `arm`."""
-    if not cfg.param_match or arm == "standard_gqa_rope":
+    if not cfg.param_match or arm in ("standard_gqa_rope", "standard_gqa_nope", "irope_3to1_gqa"):
         return cfg.base_d_ff
     layer_dffs = compute_gqa_matched_layer_dffs(cfg, arm, align=align)
     eff_align = align if (align > 1 and cfg.base_d_ff % align == 0) else 1
@@ -2094,7 +2188,7 @@ class GQAScaleTransformer(nn.Module):
                     n_heads=cfg.n_heads,
                     n_kv_heads=cfg.n_kv_heads,
                     d_ff=self.layer_dffs[li],
-                    arm=resolve_gqa_layer_arm(arm, li),
+                    arm=resolve_gqa_layer_arm(arm, li, n_layers=cfg.n_layers),
                     d_gate=cfg.d_gate,
                     rope_base=cfg.rope_base,
                 )
@@ -2124,9 +2218,19 @@ class GQAScaleTransformer(nn.Module):
 
     def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 4096) -> None:
         """Enable or disable inference-time causal `vault_mscale` across all `HelicalStateGatedGQA` blocks."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
         for blk in self.blocks:
             if isinstance(blk.attn, HelicalStateGatedGQA):
                 blk.attn.set_vault_mscale(enabled=enabled, orig_max_len=orig_max_len)
+
+    def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 4096, beta: float = 0.1) -> None:
+        """Enable or disable optional Llama-4-style causal `nope_mscale` on `standard_gqa_nope` blocks."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        for blk in self.blocks:
+            if isinstance(blk.attn, StandardRoPEGQA) and not blk.attn.use_rope:
+                blk.attn.set_nope_mscale(enabled=enabled, orig_max_len=orig_max_len, beta=beta)
 
     def forward(
         self,

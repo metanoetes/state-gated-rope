@@ -39,7 +39,7 @@ import json
 import math
 import os
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -59,6 +59,7 @@ from state_gated_rope.gqa_v21 import (
 
 VALID_GQA_ARMS = (
     "standard_gqa_rope",
+    "irope_3to1_gqa",
     "helical_gqa_v21",
     "split_ema2_linear_gqa",
     "linear_gqa_v21",
@@ -106,7 +107,8 @@ def get_preset(name: str, total_tokens_override: Optional[int] = None) -> TrainR
             warmup_steps=400,
         )
     if name == "stage1_350m_isoflop_6p2b":
-        return get_preset("stage1_350m", total_tokens_override=6_200_000_000)
+        toks = total_tokens_override or 6_200_000_000
+        return replace(get_preset("stage1_350m", total_tokens_override=toks), name=name)
     if name == "stage2_1p3b":
         toks = total_tokens_override or 28_000_000_000
         return TrainRunPreset(
@@ -187,7 +189,7 @@ class SequentialShardedTokenDataset:
         T = self.seq_len
         xs = np.empty((micro_batch_seqs, T), dtype=np.int64)
         ys = np.empty((micro_batch_seqs, T), dtype=np.int64)
-        max_valid_start = max(1, self.total_available - T)
+        max_valid_start = max(1, self.total_available - T + 1)
         for bi in range(micro_batch_seqs):
             start = ((base_seq_idx + bi) * T) % max_valid_start
             chunk = self.tokens[start : start + T + 1]
@@ -277,47 +279,75 @@ def build_mixed_pretrain_shards(
     code_stream = iter(load_dataset("bigcode/starcoderdata", data_dir="python", split="train", streaming=True))
 
     def _fill_shard(path: Path, n_toks: int, stream_it: Any, text_keys: Tuple[str, ...]) -> int:
-        mm = np.memmap(path, dtype=np.uint16, mode="w+", shape=(n_toks,))
+        tmp_path = path.with_name(path.name + ".tmp")
+        mm: Optional[np.memmap] = None
         written = 0
-        while written < n_toks:
-            row = next(stream_it)
-            txt = next((row[k] for k in text_keys if k in row and row[k]), "")
-            if not txt:
-                continue
-            ids = enc.encode_ordinary(txt)
-            ids.append(eot)
-            take = min(len(ids), n_toks - written)
-            mm[written : written + take] = np.asarray(ids[:take], dtype=np.uint16)
-            written += take
-        mm.flush()
-        return written
+        try:
+            mm = np.memmap(tmp_path, dtype=np.uint16, mode="w+", shape=(n_toks,))
+            while written < n_toks:
+                row = next(stream_it)
+                txt = next((row[k] for k in text_keys if k in row and row[k]), "")
+                if not txt:
+                    continue
+                ids = enc.encode_ordinary(txt)
+                ids.append(eot)
+                take = min(len(ids), n_toks - written)
+                mm[written : written + take] = np.asarray(ids[:take], dtype=np.uint16)
+                written += take
+            mm.flush()
+            mm = None
+            os.replace(tmp_path, path)
+            return written
+        except BaseException:
+            mm = None
+            if tmp_path.exists():
+                tmp_path.unlink()
+            raise
 
     # Strictly disjoint validation shards consumed BEFORE any training document
     _fill_shard(out_dir / "val_prose.bin", val_prose_tokens, prose_stream, ("text",))
     _fill_shard(out_dir / "val_code.bin", val_code_tokens, code_stream, ("content", "text", "output"))
 
     # Interleaved 85% prose / 15% code deterministic block packing (17 prose docs : 3 code docs)
-    train_mm = np.memmap(out_dir / "train_mixed.bin", dtype=np.uint16, mode="w+", shape=(target_train_tokens,))
+    train_path = out_dir / "train_mixed.bin"
+    train_tmp = out_dir / "train_mixed.bin.tmp"
+    train_mm: Optional[np.memmap] = None
     written = 0
     prose_written = 0
     code_written = 0
-    while written < target_train_tokens:
-        want_code = (code_written / max(1, written)) < code_ratio and written > 0
-        row = next(code_stream if want_code else prose_stream)
-        keys = ("content", "text", "output") if want_code else ("text",)
-        txt = next((row[k] for k in keys if k in row and row[k]), "")
-        if not txt:
-            continue
-        ids = enc.encode_ordinary(txt)
-        ids.append(eot)
-        take = min(len(ids), target_train_tokens - written)
-        train_mm[written : written + take] = np.asarray(ids[:take], dtype=np.uint16)
-        written += take
-        if want_code:
-            code_written += take
-        else:
-            prose_written += take
-    train_mm.flush()
+    try:
+        train_mm = np.memmap(train_tmp, dtype=np.uint16, mode="w+", shape=(target_train_tokens,))
+        while written < target_train_tokens:
+            want_code = (code_written / max(1, written)) < code_ratio and written > 0
+            try:
+                row = next(code_stream if want_code else prose_stream)
+            except StopIteration as exc:
+                which = "bigcode/starcoderdata (python)" if want_code else "HuggingFaceFW/fineweb-edu"
+                raise RuntimeError(
+                    f"Stream {which} exhausted after {written:,}/{target_train_tokens:,} tokens "
+                    f"(prose={prose_written:,}, code={code_written:,})."
+                ) from exc
+            keys = ("content", "text", "output") if want_code else ("text",)
+            txt = next((row[k] for k in keys if k in row and row[k]), "")
+            if not txt:
+                continue
+            ids = enc.encode_ordinary(txt)
+            ids.append(eot)
+            take = min(len(ids), target_train_tokens - written)
+            train_mm[written : written + take] = np.asarray(ids[:take], dtype=np.uint16)
+            written += take
+            if want_code:
+                code_written += take
+            else:
+                prose_written += take
+        train_mm.flush()
+        train_mm = None
+        os.replace(train_tmp, train_path)
+    except BaseException:
+        train_mm = None
+        if train_tmp.exists():
+            train_tmp.unlink()
+        raise
     meta = {
         "train_tokens": int(written),
         "prose_tokens": int(prose_written),
@@ -327,7 +357,14 @@ def build_mixed_pretrain_shards(
         "val_code_tokens": val_code_tokens,
         "eot_token": int(eot),
     }
-    (out_dir / "shard_meta.json").write_text(json.dumps(meta, indent=2))
+    meta_tmp = out_dir / "shard_meta.json.tmp"
+    try:
+        meta_tmp.write_text(json.dumps(meta, indent=2))
+        os.replace(meta_tmp, out_dir / "shard_meta.json")
+    except BaseException:
+        if meta_tmp.exists():
+            meta_tmp.unlink()
+        raise
     return meta
 
 
@@ -576,8 +613,10 @@ def build_ruler_variable_tracking_batch(
             slots = mid_start + 4 * slot_indices
             for u_i, pos in enumerate(slots):
                 vi = over_indices[u_i % len(over_indices)]
-                # Pick a value distinct from latest value so stale-memory errors are sharply identifiable
-                cand_vals = [v for v in val_tokens if v != latest_vals[vi]]
+                # Exclude both latest AND initial value so final overwritten targets never silently equal init_vals[vi]
+                cand_vals = [v for v in val_tokens if v != latest_vals[vi] and v != init_vals[vi]]
+                if not cand_vals:
+                    cand_vals = [v for v in val_tokens if v != latest_vals[vi]]
                 new_v = int(gen.choice(cand_vals))
                 latest_vals[vi] = new_v
                 row[pos] = cue_query
@@ -659,18 +698,19 @@ def evaluate_gqa_ruler_and_clocks(
                 preds = pool_t[pool_logits.argmax(dim=-1)]
                 hit += int((preds == y).sum().item())
                 if mode == "overwritten":
-                    stale_hit += int((preds == y_stale).sum().item())
+                    stale_hit += int(((preds != y) & (preds == y_stale)).sum().item())
                 tot += int(y.numel())
             h_metrics[f"{mode}_acc"] = round(hit / max(1, tot), 4)
             if mode == "overwritten":
                 h_metrics["overwritten_stale_err"] = round(stale_hit / max(1, tot), 4)
 
-        # Unprobed per-quarter language modeling NLL Q1..Q4
+        # Unprobed per-quarter language modeling NLL Q1..Q4 (chunked lm_head avoids 33 GB fp32 logits at T=64k)
         if evaluate_q_nll:
             q_sums = np.zeros(4, dtype=np.float64)
             q_cnts = np.zeros(4, dtype=np.int64)
             q_len = max(1, T // 4)
             max_chunks = min(max(1, n_eval // 2), (len(val_tokens) - 1) // T)
+            ce_chunk_T = 4096
             for ci in range(0, max_chunks, eff_bs):
                 ce = min(max_chunks, ci + eff_bs)
                 xs = np.stack([val_tokens[c * T : (c + 1) * T] for c in range(ci, ce)]).astype(np.int64)
@@ -678,8 +718,23 @@ def evaluate_gqa_ruler_and_clocks(
                 xt = torch.from_numpy(xs).to(dev)
                 yt = torch.from_numpy(ys).to(dev)
                 with amp_ctx:
-                    lg, _, _ = model(xt, targets=yt)
-                    tok_nll = F.cross_entropy(lg.float().view(-1, lg.size(-1)), yt.view(-1), reduction="none").view(ce - ci, T)
+                    h = model.tok_emb(xt)
+                    for blk in model.blocks:
+                        h, _ = blk(h, return_diagnostics=False)
+                    h = model.final_norm(h)
+                    tok_nll_parts: List[torch.Tensor] = []
+                    for t0 in range(0, T, ce_chunk_T):
+                        t1 = min(T, t0 + ce_chunk_T)
+                        lg_c = model.lm_head(h[:, t0:t1, :])
+                        y_c = yt[:, t0:t1]
+                        tok_nll_parts.append(
+                            F.cross_entropy(
+                                lg_c.float().reshape(-1, lg_c.size(-1)),
+                                y_c.reshape(-1),
+                                reduction="none",
+                            ).view(ce - ci, t1 - t0)
+                        )
+                    tok_nll = torch.cat(tok_nll_parts, dim=1)
                 for qi in range(4):
                     s0 = qi * q_len
                     s1 = T if qi == 3 else (qi + 1) * q_len
@@ -720,6 +775,7 @@ def run_frozen_clock_gqa_ruler_probe(
     probe_steps: int = 400,
     probe_batch_size: int = 8,
     probe_lr: float = 5.0e-5,
+    lm_anchor_weight: float = 0.5,
     n_eval: int = 64,
     eval_batch_size: int = 4,
     device: torch.device | str = "cpu",
@@ -728,88 +784,137 @@ def run_frozen_clock_gqa_ruler_probe(
 
     Clones `raw_model` so the saved unprobed checkpoint is never mutated, freezes 100% of clock/floor/helical
     parameters (including `u_dim` rows inside fused `W_qkvu`), adapts readout formatting strictly at short
-    `probe_seq_len`, verifies bitwise `0.0` drift on every clock parameter, and evaluates across `seq_lengths`.
+    `probe_seq_len` with a `0.5 * loss_lm` prose anchor (matching the 124M protocol), verifies bitwise `0.0`
+    drift on every clock parameter, logs upstream clock-activation drift `mean(|g_after - g_before|)`, and
+    evaluates across `seq_lengths`.
     """
     dev = torch.device(device)
     probe_model = copy.deepcopy(raw_model).to(dev)
     freeze_info = freeze_gqa_clock_parameters(probe_model)
+    opt: Optional[torch.optim.Optimizer] = None
+    try:
+        clock_snaps: Dict[str, torch.Tensor] = {}
+        for name, p in probe_model.named_parameters():
+            if any(k in name for k in GQA_CLOCK_PARAM_NAMES):
+                clock_snaps[name] = p.detach().clone()
+        u_snaps: List[torch.Tensor] = [
+            blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :].clone()
+            for blk in probe_model.blocks
+            if isinstance(blk.attn, HelicalStateGatedGQA)
+        ]
 
-    clock_snaps: Dict[str, torch.Tensor] = {}
-    for name, p in probe_model.named_parameters():
-        if any(k in name for k in GQA_CLOCK_PARAM_NAMES):
-            clock_snaps[name] = p.detach().clone()
-    u_snaps: List[torch.Tensor] = [
-        blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :].clone()
-        for blk in probe_model.blocks
-        if isinstance(blk.attn, HelicalStateGatedGQA)
-    ]
+        var_toks, val_toks, cue_assign, cue_query = resolve_ruler_token_pools(probe_model.cfg.vocab_size)
+        eff_probe_T = max(64, min(int(probe_seq_len), 1024, max(64, len(train_filler_tokens) - 8)))
+        use_bf16 = dev.type == "cuda" and torch.cuda.is_bf16_supported()
+        amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
 
-    var_toks, val_toks, cue_assign, cue_query = resolve_ruler_token_pools(probe_model.cfg.vocab_size)
-    eff_probe_T = max(64, min(int(probe_seq_len), 1024, max(64, len(train_filler_tokens) - 8)))
-    use_bf16 = dev.type == "cuda" and torch.cuda.is_bf16_supported()
-    amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
+        # Measure pre-probe clock activations on a fixed held-out validation window to quantify upstream steering drift
+        diag_T = min(int(seq_lengths[0]), len(val_tokens) - 2)
+        g_before: List[torch.Tensor] = []
+        if diag_T >= 16:
+            xd_probe = torch.from_numpy(np.asarray(val_tokens[:diag_T], dtype=np.int64)).unsqueeze(0).to(dev)
+            probe_model.eval()
+            with torch.no_grad(), amp_ctx:
+                _, _, pre_diags = probe_model(xd_probe, return_diagnostics=True)
+            if pre_diags:
+                g_before = [d["g"].float().cpu() for d in pre_diags if d is not None and "g" in d]
 
-    opt = build_optimizer(probe_model, lr=probe_lr, weight_decay=0.01, is_cuda=(dev.type == "cuda"))
-    rng = np.random.default_rng(202612)
-    modes = ("niah", "overwritten", "untouched")
-    probe_model.train()
+        opt = build_optimizer(probe_model, lr=probe_lr, weight_decay=0.01, is_cuda=(dev.type == "cuda"))
+        rng = np.random.default_rng(202612)
+        modes = ("niah", "overwritten", "untouched")
+        max_lm_start = max(1, len(train_filler_tokens) - eff_probe_T - 2)
+        lm_bs = max(1, min(probe_batch_size, 4))
+        probe_model.train()
 
-    for step_i in range(probe_steps):
-        opt.zero_grad(set_to_none=True)
-        mode = modes[step_i % 3]
-        depth = float(rng.uniform(0.1, 0.85)) if mode == "niah" else None
-        xb, yb, _ = build_ruler_variable_tracking_batch(
-            filler_tokens=train_filler_tokens,
-            var_tokens=var_toks,
-            val_tokens=val_toks,
-            cue_assign=cue_assign,
-            cue_query=cue_query,
-            batch_size=probe_batch_size,
-            seq_len=eff_probe_T,
-            n_vars=min(8, len(var_toks)),
-            n_hops_or_overwrites=max(4, eff_probe_T // 64),
-            query_mode=mode,
-            needle_depth_frac=depth,
-            rng=rng,
+        for step_i in range(probe_steps):
+            opt.zero_grad(set_to_none=True)
+            mode = modes[step_i % 3]
+            depth = float(rng.uniform(0.1, 0.85)) if mode == "niah" else None
+            xb, yb, _ = build_ruler_variable_tracking_batch(
+                filler_tokens=train_filler_tokens,
+                var_tokens=var_toks,
+                val_tokens=val_toks,
+                cue_assign=cue_assign,
+                cue_query=cue_query,
+                batch_size=probe_batch_size,
+                seq_len=eff_probe_T,
+                n_vars=min(8, len(var_toks)),
+                n_hops_or_overwrites=max(4, eff_probe_T // 64),
+                query_mode=mode,
+                needle_depth_frac=depth,
+                rng=rng,
+                device=dev,
+            )
+            with amp_ctx:
+                last_logits, _, _ = probe_model(xb)  # (B, 1, V)
+                loss_kv = F.cross_entropy(last_logits[:, 0, :].float(), yb)
+                if lm_anchor_weight > 0.0:
+                    lm_starts = rng.integers(0, max_lm_start, size=lm_bs)
+                    lm_x_np = np.stack([train_filler_tokens[s : s + eff_probe_T] for s in lm_starts]).astype(np.int64)
+                    lm_y_np = np.stack([train_filler_tokens[s + 1 : s + eff_probe_T + 1] for s in lm_starts]).astype(np.int64)
+                    _, loss_lm, _ = probe_model(
+                        torch.from_numpy(lm_x_np).to(dev),
+                        targets=torch.from_numpy(lm_y_np).to(dev),
+                    )
+                    assert loss_lm is not None
+                    loss = loss_kv + float(lm_anchor_weight) * loss_lm.float()
+                else:
+                    loss = loss_kv
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(probe_model.parameters(), 1.0)
+            opt.step()
+
+        max_drift = 0.0
+        for name, p in probe_model.named_parameters():
+            if name in clock_snaps:
+                max_drift = max(max_drift, float((p.detach() - clock_snaps[name]).abs().max().item()))
+        u_idx = 0
+        for blk in probe_model.blocks:
+            if isinstance(blk.attn, HelicalStateGatedGQA):
+                cur_u = blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :]
+                max_drift = max(max_drift, float((cur_u - u_snaps[u_idx]).abs().max().item()))
+                u_idx += 1
+        if max_drift != 0.0:
+            raise RuntimeError(f"Frozen-clock probe invariant violated: max_clock_param_drift={max_drift} != 0.0")
+
+        mean_act_drift = 0.0
+        if g_before:
+            probe_model.eval()
+            with torch.no_grad(), amp_ctx:
+                _, _, post_diags = probe_model(xd_probe, return_diagnostics=True)
+            if post_diags:
+                g_after = [d["g"].float().cpu() for d in post_diags if d is not None and "g" in d]
+                if len(g_after) == len(g_before):
+                    mean_act_drift = float(
+                        sum((ga - gb).abs().mean().item() for ga, gb in zip(g_after, g_before)) / len(g_before)
+                    )
+
+        probed_res = evaluate_gqa_ruler_and_clocks(
+            probe_model,
+            val_tokens=val_tokens,
+            seq_lengths=seq_lengths,
+            n_eval=n_eval,
+            batch_size=eval_batch_size,
             device=dev,
+            evaluate_q_nll=False,
         )
-        with amp_ctx:
-            last_logits, _, _ = probe_model(xb)  # (B, 1, V)
-            loss = F.cross_entropy(last_logits[:, 0, :].float(), yb)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(probe_model.parameters(), 1.0)
-        opt.step()
-
-    max_drift = 0.0
-    for name, p in probe_model.named_parameters():
-        if name in clock_snaps:
-            max_drift = max(max_drift, float((p.detach() - clock_snaps[name]).abs().max().item()))
-    u_idx = 0
-    for blk in probe_model.blocks:
-        if isinstance(blk.attn, HelicalStateGatedGQA):
-            cur_u = blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :]
-            max_drift = max(max_drift, float((cur_u - u_snaps[u_idx]).abs().max().item()))
-            u_idx += 1
-    if max_drift != 0.0:
-        raise RuntimeError(f"Frozen-clock probe invariant violated: max_clock_param_drift={max_drift} != 0.0")
-
-    probed_res = evaluate_gqa_ruler_and_clocks(
-        probe_model,
-        val_tokens=val_tokens,
-        seq_lengths=seq_lengths,
-        n_eval=n_eval,
-        batch_size=eval_batch_size,
-        device=dev,
-        evaluate_q_nll=False,
-    )
-    del probe_model
-    return {
-        "probe_steps": int(probe_steps),
-        "probe_seq_len": int(eff_probe_T),
-        "max_clock_param_drift": float(max_drift),
-        **freeze_info,
-        **probed_res,
-    }
+        return {
+            "probe_steps": int(probe_steps),
+            "probe_seq_len": int(eff_probe_T),
+            "lm_anchor_weight": float(lm_anchor_weight),
+            "max_clock_param_drift": float(max_drift),
+            "mean_clock_activation_drift": round(mean_act_drift, 6),
+            **freeze_info,
+            **probed_res,
+        }
+    finally:
+        hook_handle = getattr(probe_model, "_frozen_clock_opt_hook", None)
+        if hook_handle is not None:
+            hook_handle.remove()
+        del opt
+        del probe_model
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
 
 
 # ---------------------------------------------------------------------------
@@ -864,13 +969,17 @@ def run_training(
     if is_ddp:
         exec_model = DDP(exec_model, device_ids=[local_rank])
 
+    tokens_per_step = preset.global_batch_seqs * preset.seq_len
+    total_steps = max(1, math.ceil(preset.total_tokens / float(tokens_per_step)))
+
     train_ds = SequentialShardedTokenDataset(train_tokens, seq_len=preset.seq_len)
     if not allow_token_wrap and preset.name != "mini_smoke":
-        min_required_tokens = preset.total_tokens + preset.seq_len + 1
+        min_required_tokens = total_steps * tokens_per_step + 1
         if len(train_ds.tokens) < min_required_tokens:
             raise ValueError(
                 f"Zero-repetition violation for preset={preset.name!r}: train shard has {len(train_ds.tokens):,} tokens, "
-                f"but {min_required_tokens:,} non-overlapping tokens are required (pass --allow-token-wrap to override)."
+                f"but {min_required_tokens:,} non-overlapping tokens are required for {total_steps} steps "
+                "(pass --allow-token-wrap to override)."
             )
     val_prose_ds = SequentialShardedTokenDataset(val_prose_tokens, seq_len=preset.seq_len)
     val_code_ds = SequentialShardedTokenDataset(val_code_tokens, seq_len=preset.seq_len) if val_code_tokens is not None else None
@@ -884,8 +993,6 @@ def run_training(
         device=device,
     )
 
-    tokens_per_step = preset.global_batch_seqs * preset.seq_len
-    total_steps = max(1, math.ceil(preset.total_tokens / float(tokens_per_step)))
     use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
     amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
 
@@ -1009,6 +1116,17 @@ def run_training(
     if rank == 0:
         unprobed_path = out_dir / f"{arm}_{preset.name}_unprobed_final.pt"
         save_atomic_checkpoint(unprobed_path, raw_model, optimizer, total_steps, tokens_seen, preset)
+
+    # Tear down DDP and free optimizer/DDP buffers BEFORE rank-0 long-context RULER/probing
+    # (prevents 10-min NCCL watchdog aborts on ranks 1..7 and frees ~14 GB VRAM on cuda:0 for 64k eval).
+    if is_ddp:
+        dist.barrier()
+        dist.destroy_process_group()
+    del exec_model, optimizer
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+
+    if rank == 0:
         if eval_ruler:
             is_smoke = preset.name == "mini_smoke"
             eval_lens = (preset.seq_len, preset.seq_len * 2) if is_smoke else (4096, 16384, 32768, 65536)
@@ -1033,10 +1151,6 @@ def run_training(
                 device=device,
             )
         (out_dir / f"{arm}_{preset.name}_summary.json").write_text(json.dumps(summary, indent=2))
-
-    if is_ddp:
-        dist.barrier()
-        dist.destroy_process_group()
     return summary
 
 

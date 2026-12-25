@@ -419,6 +419,90 @@ def test_gqa_v21_optional_vault_mscale_causal_prefix_and_kv_cache_invariance() -
         restored_logits, _, _ = m(seq, targets=seq)
         assert torch.equal(base_logits, restored_logits)
 
+    # Multi-vault linear clock initialization (`n_zero_floor_groups=2` on `H_kv=4`) aligns vault biases across [-4.5, -3.5]
+    lin2 = HelicalStateGatedGQA(d_model=1024, n_heads=8, n_kv_heads=4, clock_mode="linear", n_zero_floor_groups=2)
+    assert lin2.n_vault_groups == 2 and lin2.gate_bias is not None
+    assert lin2.gate_bias[0].item() < -4.0 and lin2.gate_bias[1].item() < -3.0 and lin2.gate_bias[3].item() > 1.5
+
+
+
+def test_irope_3to1_gqa_param_parity_and_kv_cache_equivalence() -> None:
+    """Verify 3:1 RoPE:NoPE GQA (`irope_3to1_gqa`) matches standard_gqa_rope params, KV-cache, NaN-cache, and nope_mscale."""
+    with torch.device("meta"):
+        cfg_350 = GQAScaleConfig(d_model=1024, n_heads=8, n_kv_heads=4, n_layers=24, base_d_ff=2816, d_gate=32)
+        p_std = GQAScaleTransformer(cfg_350, arm="standard_gqa_rope").count_parameters()
+        m_350 = GQAScaleTransformer(cfg_350, arm="irope_3to1_gqa")
+        assert m_350.count_parameters() == p_std
+        nope_idx = [i for i, b in enumerate(m_350.blocks) if not b.attn.use_rope]
+        assert nope_idx == [3, 7, 11, 15, 19, 23]
+
+    torch.manual_seed(808)
+    cfg = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=4, base_d_ff=512, d_gate=16)
+    m = GQAScaleTransformer(cfg, arm="irope_3to1_gqa").eval()
+    seq = torch.randint(5, 110, (2, 24))
+    with torch.no_grad():
+        base_lg, _, _ = m(seq, targets=seq)
+        cache = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        for li in range(4):
+            cache["k"][li].fill_(float("nan"))
+            cache["v"][li].fill_(float("nan"))
+        p1 = m.forward_with_kv_cache(seq[:, :12], cache, return_all_logits=True)
+        steps = [p1] + [
+            m.forward_with_kv_cache(seq[:, t : t + 1], cache, pos_tensor=torch.tensor([t, t])) for t in range(12, 24)
+        ]
+        assert (base_lg - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+
+        m.set_nope_mscale(True, orig_max_len=12, beta=0.1)
+        sc_lg, _, _ = m(seq, targets=seq)
+        assert (sc_lg[:, :12] - base_lg[:, :12]).abs().max().item() < 1e-6
+        assert (sc_lg[:, 12:] - base_lg[:, 12:]).abs().max().item() > 1e-4
+        cache2 = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p2 = m.forward_with_kv_cache(seq[:, :12], cache2, return_all_logits=True)
+        steps2 = [p2] + [
+            m.forward_with_kv_cache(seq[:, t : t + 1], cache2, pos_tensor=torch.tensor([t, t])) for t in range(12, 24)
+        ]
+        assert (sc_lg - torch.cat(steps2, dim=1)).abs().max().item() < 2e-5
+
+        # Negative padded pos_tensor (-1) with nope_mscale must stay strictly finite (no log(0) = -inf -> NaN)
+        nope_blk = m.blocks[3].attn
+        q_dummy = torch.randn(2, cfg.n_heads, 1, 128)
+        q_scaled = nope_blk._apply_nope_mscale(q_dummy, start_pos=0, pos_tensor=torch.tensor([16, -1]))
+        assert torch.isfinite(q_scaled).all()
+        assert torch.allclose(q_scaled[1], q_dummy[1], atol=1e-6)
+
+        with pytest.raises(ValueError, match="orig_max_len"):
+            m.set_nope_mscale(True, orig_max_len=0)
+        with pytest.raises(ValueError, match="orig_max_len"):
+            m.set_vault_mscale(True, orig_max_len=0)
+
+        # Shallow (<4-layer) irope_3to1_gqa places NoPE on final layer (matching bpe_124m.resolve_layer_arm)
+        cfg_shallow = GQAScaleConfig(
+            vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=16, param_match=True
+        )
+        m_shallow = GQAScaleTransformer(cfg_shallow, arm="irope_3to1_gqa")
+        assert [blk.attn.use_rope for blk in m_shallow.blocks] == [True, False]
+
+        # B=1, T=1 forward & KV-decode must not trigger custom_op input-aliasing RuntimeError (incl. StandardRoPEGQA & FoX)
+        tok1 = torch.randint(5, 100, (1, 1))
+        for arm_b1 in ("standard_gqa_rope", "irope_3to1_gqa", "fox_dekker_gqa", "helical_gqa_v21"):
+            m_b1 = GQAScaleTransformer(cfg_shallow, arm=arm_b1).eval()
+            lg_b1, _, _ = m_b1(tok1, targets=tok1)
+            assert torch.isfinite(lg_b1).all()
+            c_b1 = m_b1.init_kv_cache(1, 8, device="cpu", dtype=torch.float32)
+            lg_d1 = m_b1.forward_with_kv_cache(tok1, c_b1)
+            assert (lg_b1 - lg_d1).abs().max().item() < 2e-5
+
+        # (1, B) shaped pos_tensor must work cleanly in eager CPU decode
+        m_2dpos = GQAScaleTransformer(cfg_shallow, arm="irope_3to1_gqa").eval()
+        c_2d = m_2dpos.init_kv_cache(2, 8, device="cpu", dtype=torch.float32)
+        out_2d = m_2dpos.forward_with_kv_cache(
+            torch.randint(5, 100, (2, 1)), c_2d, pos_tensor=torch.tensor([[0, 0]])
+        )
+        assert torch.isfinite(out_2d).all()
+
+
+
+
 
 
 
