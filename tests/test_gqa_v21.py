@@ -379,5 +379,47 @@ def test_gqa_v21_tensorcore_16_aligned_layer_dffs_350m_and_1p3b() -> None:
         assert compute_gqa_matched_layer_dffs(cfg_1p3b, "helical_gqa_v21") == [5488] * 24
 
 
+def test_gqa_v21_optional_vault_mscale_causal_prefix_and_kv_cache_invariance() -> None:
+    """Verify default-off `vault_mscale` preserves Q1 (`t < orig_max_len`), Dekker decay, and KV-cache equivalence."""
+    torch.manual_seed(314)
+    cfg = GQAScaleConfig(vocab_size=128, d_model=512, n_heads=4, n_kv_heads=2, n_layers=4, base_d_ff=512, d_gate=16)
+    seq = torch.randint(5, 120, (2, 28))
+
+    for arm in ("helical_gqa_v21", "split_ema2_linear_gqa"):
+        m = GQAScaleTransformer(cfg, arm=arm).eval()
+        # Default must be False everywhere
+        assert all(not blk.attn.vault_mscale for blk in m.blocks if isinstance(blk.attn, HelicalStateGatedGQA))
+        base_logits, _, _ = m(seq, targets=seq)
+
+        # Enable causal vault_mscale beyond orig_max_len=12
+        m.set_vault_mscale(True, orig_max_len=12)
+        scaled_logits, _, _ = m(seq, targets=seq)
+
+        # 1. Exact causal prefix invariance: tokens 0..11 (`<= orig_max_len`) must be bit-identical!
+        assert torch.equal(base_logits[:, :12, :], scaled_logits[:, :12, :])
+        # 2. Beyond `orig_max_len=12`, vault rotary query temperature sharpening is active
+        assert (base_logits[:, 12:, :] - scaled_logits[:, 12:, :]).abs().max().item() > 1e-4
+
+        # 3. Chunked prefill (8 + 8 tokens, crossing orig_max_len=12) + T=1 decode (with and without pos_tensor) matches!
+        cache = m.init_kv_cache(batch_size=2, max_seq_len=32, device="cpu", dtype=torch.float32)
+        p1 = m.forward_with_kv_cache(seq[:, :8], cache, return_all_logits=True)
+        p2 = m.forward_with_kv_cache(seq[:, 8:16], cache, return_all_logits=True)
+        outs = [p1, p2]
+        for t in range(16, 22):
+            outs.append(m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False))
+        for t in range(22, 28):
+            outs.append(
+                m.forward_with_kv_cache(seq[:, t : t + 1], cache, pos_tensor=torch.tensor([t, t]), fixed_kv_len=None)
+            )
+        kv_logits = torch.cat(outs, dim=1)
+        assert (scaled_logits - kv_logits).abs().max().item() < 2e-5
+
+        # 4. Disabling restores exact bit-identical baseline logits
+        m.set_vault_mscale(False)
+        restored_logits, _, _ = m(seq, targets=seq)
+        assert torch.equal(base_logits, restored_logits)
+
+
+
 
 

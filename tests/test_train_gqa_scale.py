@@ -10,11 +10,16 @@ import torch
 
 from state_gated_rope.gqa_v21 import GQAScaleConfig, GQAScaleTransformer
 from train_gqa_scale import (
+    GPT2_RULER_CUE_ASSIGN,
+    GPT2_RULER_CUE_QUERY,
+    GPT2_RULER_VAL_TOKENS,
+    GPT2_RULER_VAR_TOKENS,
     SequentialShardedTokenDataset,
     TrainRunPreset,
     build_ruler_variable_tracking_batch,
     freeze_gqa_clock_parameters,
     get_preset,
+    resolve_ruler_token_pools,
     run_training,
 )
 
@@ -91,6 +96,16 @@ def test_ruler_variable_tracking_generator_and_end_to_end_smoke_resume(tmp_path:
     )
     assert x_ov.shape == (8, 128)
     assert (y_ov != st_ov).all()
+    # Query suffix must align with `[cue_query, var, cue_assign]` so unprobed causal LMs predict `val` directly
+    assert (x_ov[:, -3] == 231).all() and (x_ov[:, -1] == 230).all()
+
+    # Verify GPT-2 BPE 50304 pool strictly avoids <|endoftext|> (50256) and untrained padding slots (50257..50303)
+    bpe_vars, bpe_vals, bpe_eq, bpe_nl = resolve_ruler_token_pools(50304)
+    all_bpe_ruler = [*bpe_vars, *bpe_vals, bpe_eq, bpe_nl]
+    assert len(set(all_bpe_ruler)) == 8 + 12 + 2
+    assert max(all_bpe_ruler) < 50256 and min(all_bpe_ruler) >= 0
+    assert tuple(bpe_vars) == GPT2_RULER_VAR_TOKENS and tuple(bpe_vals) == GPT2_RULER_VAL_TOKENS
+    assert bpe_eq == GPT2_RULER_CUE_ASSIGN and bpe_nl == GPT2_RULER_CUE_QUERY
 
     x_un, y_un, st_un = build_ruler_variable_tracking_batch(
         filler_tokens=val_arr,
@@ -146,6 +161,10 @@ def test_ruler_variable_tracking_generator_and_end_to_end_smoke_resume(tmp_path:
     ruler = out2["zero_shot_ruler"]
     assert "T64" in ruler["horizons"] and "T128" in ruler["horizons"]
     assert len(ruler["clock_hierarchy"]) == 4
+    probed = out2["frozen_clock_probed_ruler"]
+    assert probed["max_clock_param_drift"] == 0.0
+    assert probed["frozen_clock_params"] > 0
+    assert "T64" in probed["horizons"] and "T128" in probed["horizons"]
 
     # 3. Non-smoke runs must fail fast on undersized shards to enforce zero token repetition
     non_smoke_tiny = TrainRunPreset(

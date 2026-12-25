@@ -11,12 +11,15 @@ import pytest
 import torch
 
 from state_gated_rope.gqa_v21 import GQAScaleConfig, GQAScaleTransformer
-from train_gqa_scale import TrainRunPreset, get_preset
+from state_gated_rope.jax_gqa_v21 import tpu_splash_gqa_attention
+from train_gqa_scale import TrainRunPreset, evaluate_gqa_ruler_and_clocks, get_preset
 from train_jax_tpu_scale import (
     copy_jax_params_into_pytorch_transformer,
     count_jax_parameters,
+    evaluate_jax_gqa_ruler_and_clocks,
     jax_transformer_forward,
     pytorch_transformer_to_jax_params,
+    resolve_train_shard_path,
     run_jax_training,
 )
 
@@ -150,6 +153,7 @@ def test_jax_tpu_runner_smoke_resume_pytorch_export_and_zero_rep_guard(tmp_path:
     assert out2["history"][0]["step"] == 3
     assert Path(out2["exported_pytorch_checkpoint"]).exists()
     assert "T64" in out2["zero_shot_ruler"]["horizons"]
+    assert len(out2["zero_shot_ruler"]["clock_hierarchy"]) == 4
 
     # Non-smoke zero-token-repetition shard guard
     bad_preset = TrainRunPreset(
@@ -173,3 +177,44 @@ def test_jax_tpu_runner_smoke_resume_pytorch_export_and_zero_rep_guard(tmp_path:
             out_dir=tmp_path / "guard",
             use_bf16=False,
         )
+
+
+def test_jax_train_mixed_resolution_splash_helper_and_native_ruler_parity(tmp_path: Path) -> None:
+    # 1. `resolve_train_shard_path` prefers `train_mixed.bin` over `train.bin`
+    with pytest.raises(FileNotFoundError):
+        resolve_train_shard_path(tmp_path)
+    (tmp_path / "train.bin").write_bytes(b"\x00\x00")
+    assert resolve_train_shard_path(tmp_path) == tmp_path / "train.bin"
+    (tmp_path / "train_mixed.bin").write_bytes(b"\x00\x00")
+    assert resolve_train_shard_path(tmp_path) == tmp_path / "train_mixed.bin"
+
+    # 2. Shared `tpu_splash_gqa_attention(..., interpret=True)` matches XLA `dot_product_attention`
+    q = jax.random.normal(jax.random.PRNGKey(0), (2, 128, 4, 128), dtype=jnp.float32) * 0.2
+    k = jax.random.normal(jax.random.PRNGKey(1), (2, 128, 2, 128), dtype=jnp.float32) * 0.2
+    v = jax.random.normal(jax.random.PRNGKey(2), (2, 128, 2, 128), dtype=jnp.float32) * 0.2
+    ref = jax.nn.dot_product_attention(q, k, v, is_causal=True)
+    out = tpu_splash_gqa_attention(q, k, v, mesh=None, interpret=True)
+    assert float(jnp.max(jnp.abs(out - ref))) < 1e-5
+
+    # 3. Native `@jax.jit` `evaluate_jax_gqa_ruler_and_clocks` matches PyTorch `evaluate_gqa_ruler_and_clocks`
+    torch.manual_seed(404)
+    cfg = GQAScaleConfig(vocab_size=256, d_model=512, n_heads=4, n_kv_heads=2, n_layers=2, base_d_ff=512, d_gate=16)
+    pt_m = GQAScaleTransformer(cfg, arm="helical_gqa_v21").float().eval()
+    spec, jax_p = pytorch_transformer_to_jax_params(pt_m)
+    val_toks = np.random.default_rng(7).integers(5, 180, size=512, dtype=np.uint16)
+
+    pt_res = evaluate_gqa_ruler_and_clocks(pt_m, val_toks, seq_lengths=(64,), n_eval=4, batch_size=2, device="cpu")
+    jax_res = evaluate_jax_gqa_ruler_and_clocks(
+        spec, jax_p, val_toks, seq_lengths=(64,), n_eval=4, batch_size=2, compute_dtype=jnp.float32
+    )
+    assert pt_res["horizons"]["T64"]["niah_acc"] == jax_res["horizons"]["T64"]["niah_acc"]
+    assert pt_res["horizons"]["T64"]["overwritten_acc"] == jax_res["horizons"]["T64"]["overwritten_acc"]
+    assert pt_res["horizons"]["T64"]["untouched_acc"] == jax_res["horizons"]["T64"]["untouched_acc"]
+    assert np.allclose(
+        pt_res["horizons"]["T64"]["quarter_nll_nats"],
+        jax_res["horizons"]["T64"]["quarter_nll_nats"],
+        atol=1e-3,
+    )
+    assert len(jax_res["clock_hierarchy"]) == 2
+    assert pt_res["clock_hierarchy"] == jax_res["clock_hierarchy"]
+

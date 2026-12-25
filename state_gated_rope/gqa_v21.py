@@ -1,6 +1,6 @@
 """v2.1 Production Grouped-Query Attention (`d_head = 128`) Helical State-Gated RoPE (`1.3B–70B` Scale).
 
-Implements all five scaling upgrades identified across the `124M` 18-run (`9.0B`-token) & 9-checkpoint `16k` audit:
+Implements all five scaling upgrades identified across the `124M` 20-run (`10.0B`-token) & 11-checkpoint `16k` audit:
 1. **GQA KV-Group Clock Sharing + Single Fused `W_qkvu` GEMM (`< 0.3%` total param overhead, `0` dead weights):**
    Each KV group (`G = H_q // H_kv` Query heads sharing `1` K/V head) shares one semantic clock `(S_{t,k}, C_{t,k})`.
    `Q` and `K` project strictly `124` content channels/head (`62` rotary planes), `V` projects all `128` channels/head
@@ -1416,8 +1416,11 @@ class HelicalStateGatedGQA(nn.Module):
         self.max_gamma = max_gamma
         self.max_eps = max_eps
         self.n_zero_floor = n_zero_floor if clock_mode == "ema" else n_kv_heads
+        self.n_vault_groups = 0 if clock_mode == "fox" else n_zero_floor
         self.clock_mode = clock_mode
         self.split_bf16 = split_bf16
+        self.vault_mscale: bool = False
+        self.vault_orig_max_len: int = 4096
 
         self.qkv_dim = 124 * n_heads + 252 * n_kv_heads  # 124*Hq + 124*Hkv + 128*Hkv (0 dead weights)
         self.u_dim = (d_gate * n_kv_heads) if clock_mode == "ema" else n_kv_heads
@@ -1522,6 +1525,46 @@ class HelicalStateGatedGQA(nn.Module):
         assert self.spiral_eta is not None
         return F.softplus(self.spiral_eta.float())
 
+    def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 4096) -> None:
+        """Toggle causal per-position YaRN logit-temperature scaling on zero-floor vault rotary Q channels (`0:124`).
+
+        Disabled (`False`) by default so training and standard inference remain bit-identical. When enabled at
+        inference (`T > orig_max_len`), scales rotary Q channels `0:124` of vault KV group(s) `0 : n_vault_groups`
+        at query position `m` by `(1 + 0.1 * ln(max(1, (m + 1) / orig_max_len)))^2`, compensating `ln(T / L_orig)`
+        softmax partition dilution without penalizing early KV-cache keys or altering Dekker decay channels `124:128`.
+        """
+        if orig_max_len < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        self.vault_mscale = bool(enabled)
+        self.vault_orig_max_len = int(orig_max_len)
+
+    def _apply_vault_query_mscale(
+        self,
+        q_128: torch.Tensor,
+        start_pos: int,
+        pos_tensor: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        if not self.vault_mscale or self.clock_mode == "fox" or self.n_vault_groups <= 0:
+            return q_128
+        B, _, T, _ = q_128.shape
+        orig = float(self.vault_orig_max_len)
+        if T == 1 and pos_tensor is not None:
+            max_p = int(pos_tensor.max().item())
+            if max_p + 1 <= self.vault_orig_max_len:
+                return q_128
+            pos_f = pos_tensor.to(device=q_128.device, dtype=torch.float32)
+            pos_view = pos_f.view(B, 1, 1, 1) if (pos_f.numel() == B and B > 1) else pos_f.view(1, 1, 1, 1)
+        else:
+            if start_pos + T <= self.vault_orig_max_len:
+                return q_128
+            pos_view = torch.arange(start_pos, start_pos + T, device=q_128.device, dtype=torch.float32).view(1, 1, T, 1)
+        scales = ((pos_view + 1.0) / orig).clamp(min=1.0)
+        q_temp = (1.0 + 0.1 * torch.log(scales)).pow(2)
+        v_heads = self.n_vault_groups * self.group_size
+        q_scaled = q_128.clone()
+        q_scaled[:, :v_heads, :, :124] = (q_scaled[:, :v_heads, :, :124].float() * q_temp).to(q_128.dtype)
+        return q_scaled
+
     def _compute_clock(
         self,
         u_raw: torch.Tensor,
@@ -1586,6 +1629,8 @@ class HelicalStateGatedGQA(nn.Module):
         q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
             qkv_part, clock, lambdas, self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
         )
+        if self.vault_mscale:
+            q_128 = self._apply_vault_query_mscale(q_128, start_pos=0)
         attn_out = _gqa_sdpa(q_128, k_128, v_128, is_causal=True)
         if is_rotary:
             out_btd = _gqa_out_rotary_128_fwd_op(attn_out, clock, self.inv_freq.float())
@@ -1670,6 +1715,10 @@ class HelicalStateGatedGQA(nn.Module):
                 z_scale=Z_SCALE_128,
                 SPLIT_BF16=eff_split,
             )
+            if self.vault_mscale:
+                q_out = self._apply_vault_query_mscale(
+                    q_out, start_pos=start_pos, pos_tensor=pos_dev if pos_tensor is not None else None
+                )
             attn_out = _gqa_kv_decode_sdpa(
                 q_out, k_cache, v_cache, start_pos, pos_dev if pos_tensor is not None else None, fixed_kv_len
             )
@@ -1716,14 +1765,21 @@ class HelicalStateGatedGQA(nn.Module):
             v_cache[:, :, write_pos : write_pos + T, :] = v_128
 
         if start_pos == 0 and T > 1:
-            attn_out = _gqa_sdpa(q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
+            q_eff = self._apply_vault_query_mscale(q_128, start_pos=0) if self.vault_mscale else q_128
+            attn_out = _gqa_sdpa(q_eff, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True)
         elif T == 1:
-            attn_out = _gqa_kv_decode_sdpa(q_128, k_cache, v_cache, start_pos, pos_tensor, fixed_kv_len)
+            q_eff = (
+                self._apply_vault_query_mscale(q_128, start_pos=start_pos, pos_tensor=pos_tensor)
+                if self.vault_mscale
+                else q_128
+            )
+            attn_out = _gqa_kv_decode_sdpa(q_eff, k_cache, v_cache, start_pos, pos_tensor, fixed_kv_len)
         else:
+            q_eff = self._apply_vault_query_mscale(q_128, start_pos=start_pos) if self.vault_mscale else q_128
             q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
             k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
             attn_out = _gqa_sdpa(
-                q_128, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False, attn_mask=(k_idx <= q_idx)
+                q_eff, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False, attn_mask=(k_idx <= q_idx)
             )
         if is_rotary:
             out_btd = _gqa_out_rotary_128_fwd_op(attn_out, clock_step, self.inv_freq.float())
@@ -2065,6 +2121,12 @@ class GQAScaleTransformer(nn.Module):
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 4096) -> None:
+        """Enable or disable inference-time causal `vault_mscale` across all `HelicalStateGatedGQA` blocks."""
+        for blk in self.blocks:
+            if isinstance(blk.attn, HelicalStateGatedGQA):
+                blk.attn.set_vault_mscale(enabled=enabled, orig_max_len=orig_max_len)
 
     def forward(
         self,

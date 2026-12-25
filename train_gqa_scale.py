@@ -21,6 +21,7 @@ harness implementing `SCALING_PLAN_350M_1P3B.md`:
 
 Usage (`1x8 H100` node):
   # 1. Build mixed 85% FineWeb-Edu + 15% Python binary shards once
+  #    (Requires HF_TOKEN with BigCode StarCoder terms accepted; pass --target-train-tokens 29000000000 for stage2_1p3b)
   python3 train_gqa_scale.py --prepare-data --data-dir /data/sgr_mix --target-train-tokens 8500000000
 
   # 2. Launch Stage-1 350M arm (8.0B tokens, T=4096) across 8x H100
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import json
 import math
 import os
@@ -412,6 +414,33 @@ def load_checkpoint_if_exists(
 
 GQA_CLOCK_PARAM_NAMES = ("gamma_logit", "alpha", "eps_logit", "gate_bias", "spiral_eta")
 
+# Verified single-token GPT-2 BPE IDs (< 50,256; strictly excludes <|endoftext|> 50256 and padding rows 50257..50303):
+# Variables: " alpha", " beta", " gamma", " delta", " lambda", " omega", " pi", " vector"
+GPT2_RULER_VAR_TOKENS: Tuple[int, ...] = (17130, 12159, 34236, 25979, 37456, 37615, 31028, 15879)
+# Values: " red", " blue", " green", " gold", " silver", " bronze", " north", " south", " east", " west", " iron", " copper"
+GPT2_RULER_VAL_TOKENS: Tuple[int, ...] = (2266, 4171, 4077, 3869, 8465, 22101, 5093, 5366, 7627, 7421, 6953, 15317)
+GPT2_RULER_CUE_ASSIGN: int = 796   # " ="
+GPT2_RULER_CUE_QUERY: int = 198    # "\n"
+
+
+def resolve_ruler_token_pools(vocab_size: int) -> Tuple[List[int], List[int], int, int]:
+    """Return strictly in-vocabulary `(var_tokens, val_tokens, cue_assign, cue_query)` avoiding BPE padding slots."""
+    if vocab_size >= 50257:
+        return (
+            list(GPT2_RULER_VAR_TOKENS),
+            list(GPT2_RULER_VAL_TOKENS),
+            GPT2_RULER_CUE_ASSIGN,
+            GPT2_RULER_CUE_QUERY,
+        )
+    if vocab_size < 32:
+        raise ValueError(f"vocab_size={vocab_size} too small for RULER variable tracking (need >= 32)")
+    top = min(vocab_size, 50200)
+    var_toks = list(range(max(4, top - 28), max(12, top - 20)))[:8]
+    val_toks = list(range(max(12, top - 20), max(24, top - 8)))[:12]
+    cue_assign = max(2, top - 4)
+    cue_query = max(3, top - 3)
+    return var_toks, val_toks, cue_assign, cue_query
+
 
 def freeze_gqa_clock_parameters(model: GQAScaleTransformer) -> Dict[str, int]:
     """Freeze 100% of clock/floor/helical parameters with bitwise 0.0 drift even under decoupled AdamW weight decay."""
@@ -507,55 +536,62 @@ def build_ruler_variable_tracking_batch(
 
         if query_mode == "niah":
             frac = 0.5 if needle_depth_frac is None else float(np.clip(needle_depth_frac, 0.05, 0.90))
-            anchor = max(2, min(seq_len - 4 * n_vars - 4, int(frac * (seq_len - 4))))
+            anchor = max(2, min(seq_len - 4 * n_vars - 5, int(frac * (seq_len - 5))))
             for i in range(n_vars):
-                pos = anchor + 3 * i
-                row[pos] = chosen_vars[i]
-                row[pos + 1] = cue_assign
-                row[pos + 2] = init_vals[i]
+                pos = anchor + 4 * i
+                row[pos] = cue_query
+                row[pos + 1] = chosen_vars[i]
+                row[pos + 2] = cue_assign
+                row[pos + 3] = init_vals[i]
             q_idx = int(gen.integers(0, n_vars))
-            row[-2] = cue_query
-            row[-1] = chosen_vars[q_idx]
+            row[-3] = cue_query
+            row[-2] = chosen_vars[q_idx]
+            row[-1] = cue_assign
             targets[b] = init_vals[q_idx]
             stales[b] = init_vals[(q_idx + 1) % n_vars]
             xs[b] = row
             continue
 
-        # Place initial bindings near beginning of sequence (first ~12% of context)
-        early_span = max(3 * n_vars + 2, min(seq_len // 8, 512))
-        early_step = max(3, early_span // n_vars)
+        # Place initial bindings near beginning of sequence (first ~12% of context; 4-token `[cue_query, var, cue_assign, val]`)
+        early_cap = seq_len // 2 if seq_len < 256 else seq_len // 8
+        early_span = max(4 * n_vars, min(early_cap, 512))
+        early_step = max(4, early_span // n_vars)
         for i in range(n_vars):
             pos = min(seq_len - 12, i * early_step)
-            row[pos] = chosen_vars[i]
-            row[pos + 1] = cue_assign
-            row[pos + 2] = init_vals[i]
+            row[pos] = cue_query
+            row[pos + 1] = chosen_vars[i]
+            row[pos + 2] = cue_assign
+            row[pos + 3] = init_vals[i]
 
         n_overwritten_pool = max(1, n_vars // 2)
         over_indices = list(range(n_overwritten_pool))
         untouched_indices = list(range(n_overwritten_pool, n_vars))
 
-        mid_start = min(seq_len - 8, n_vars * early_step + 4)
-        mid_end = max(mid_start + 4, seq_len - 6)
-        avail = max(1, (mid_end - mid_start) // 3)
+        mid_start = min(seq_len - 8, n_vars * early_step + 1)
+        mid_end = max(mid_start, seq_len - 3)
+        avail = max(0, (mid_end - mid_start) // 4)
         eff_updates = min(n_hops_or_overwrites, avail)
         if eff_updates > 0:
-            slots = np.linspace(mid_start, mid_end - 3, num=eff_updates, dtype=np.int64)
+            slot_indices = np.round(np.linspace(0, avail - 1, num=eff_updates)).astype(np.int64)
+            slots = mid_start + 4 * slot_indices
             for u_i, pos in enumerate(slots):
                 vi = over_indices[u_i % len(over_indices)]
-                # Pick a value distinct from initial value so stale-memory errors are sharply identifiable
+                # Pick a value distinct from latest value so stale-memory errors are sharply identifiable
                 cand_vals = [v for v in val_tokens if v != latest_vals[vi]]
                 new_v = int(gen.choice(cand_vals))
                 latest_vals[vi] = new_v
-                row[pos] = chosen_vars[vi]
-                row[pos + 1] = cue_assign
-                row[pos + 2] = new_v
+                row[pos] = cue_query
+                row[pos + 1] = chosen_vars[vi]
+                row[pos + 2] = cue_assign
+                row[pos + 3] = new_v
 
         if query_mode == "overwritten":
             q_idx = int(gen.choice(over_indices))
         else:
             q_idx = int(gen.choice(untouched_indices))
-        row[-2] = cue_query
-        row[-1] = chosen_vars[q_idx]
+        row[-3] = cue_query
+        row[-2] = chosen_vars[q_idx]
+        row[-1] = cue_assign
         targets[b] = latest_vals[q_idx]
         stales[b] = init_vals[q_idx]
         xs[b] = row
@@ -571,10 +607,11 @@ def build_ruler_variable_tracking_batch(
 def evaluate_gqa_ruler_and_clocks(
     model: GQAScaleTransformer,
     val_tokens: np.ndarray,
-    seq_lengths: Sequence[int] = (4096, 16384, 32768),
+    seq_lengths: Sequence[int] = (4096, 16384, 32768, 65536),
     n_eval: int = 64,
     batch_size: int = 4,
     device: torch.device | str = "cpu",
+    evaluate_q_nll: bool = True,
 ) -> Dict[str, Any]:
     """Evaluate zero-shot RULER NIAH, Variable Tracking (overwritten + untouched), Q1..Q4 NLL, and 24L clock health."""
     model.eval()
@@ -582,11 +619,7 @@ def evaluate_gqa_ruler_and_clocks(
     use_bf16 = dev.type == "cuda" and torch.cuda.is_bf16_supported()
     amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
 
-    V = model.cfg.vocab_size
-    var_toks = list(range(max(8, V - 48), max(16, V - 32)))[:8]
-    val_toks = list(range(max(16, V - 32), max(28, V - 20)))[:12]
-    cue_assign = max(2, V - 10)
-    cue_query = max(3, V - 9)
+    var_toks, val_toks, cue_assign, cue_query = resolve_ruler_token_pools(model.cfg.vocab_size)
 
     results: Dict[str, Any] = {"horizons": {}, "clock_hierarchy": []}
     for T in seq_lengths:
@@ -633,26 +666,27 @@ def evaluate_gqa_ruler_and_clocks(
                 h_metrics["overwritten_stale_err"] = round(stale_hit / max(1, tot), 4)
 
         # Unprobed per-quarter language modeling NLL Q1..Q4
-        q_sums = np.zeros(4, dtype=np.float64)
-        q_cnts = np.zeros(4, dtype=np.int64)
-        q_len = max(1, T // 4)
-        max_chunks = min(max(1, n_eval // 2), (len(val_tokens) - 1) // T)
-        for ci in range(0, max_chunks, eff_bs):
-            ce = min(max_chunks, ci + eff_bs)
-            xs = np.stack([val_tokens[c * T : (c + 1) * T] for c in range(ci, ce)]).astype(np.int64)
-            ys = np.stack([val_tokens[c * T + 1 : (c + 1) * T + 1] for c in range(ci, ce)]).astype(np.int64)
-            xt = torch.from_numpy(xs).to(dev)
-            yt = torch.from_numpy(ys).to(dev)
-            with amp_ctx:
-                lg, _, _ = model(xt, targets=yt)
-                tok_nll = F.cross_entropy(lg.float().view(-1, lg.size(-1)), yt.view(-1), reduction="none").view(ce - ci, T)
-            for qi in range(4):
-                s0 = qi * q_len
-                s1 = T if qi == 3 else (qi + 1) * q_len
-                sl = tok_nll[:, s0:s1]
-                q_sums[qi] += float(sl.sum().item())
-                q_cnts[qi] += int(sl.numel())
-        h_metrics["quarter_nll_nats"] = [round(float(q_sums[i] / max(1, q_cnts[i])), 4) for i in range(4)]
+        if evaluate_q_nll:
+            q_sums = np.zeros(4, dtype=np.float64)
+            q_cnts = np.zeros(4, dtype=np.int64)
+            q_len = max(1, T // 4)
+            max_chunks = min(max(1, n_eval // 2), (len(val_tokens) - 1) // T)
+            for ci in range(0, max_chunks, eff_bs):
+                ce = min(max_chunks, ci + eff_bs)
+                xs = np.stack([val_tokens[c * T : (c + 1) * T] for c in range(ci, ce)]).astype(np.int64)
+                ys = np.stack([val_tokens[c * T + 1 : (c + 1) * T + 1] for c in range(ci, ce)]).astype(np.int64)
+                xt = torch.from_numpy(xs).to(dev)
+                yt = torch.from_numpy(ys).to(dev)
+                with amp_ctx:
+                    lg, _, _ = model(xt, targets=yt)
+                    tok_nll = F.cross_entropy(lg.float().view(-1, lg.size(-1)), yt.view(-1), reduction="none").view(ce - ci, T)
+                for qi in range(4):
+                    s0 = qi * q_len
+                    s1 = T if qi == 3 else (qi + 1) * q_len
+                    sl = tok_nll[:, s0:s1]
+                    q_sums[qi] += float(sl.sum().item())
+                    q_cnts[qi] += int(sl.numel())
+            h_metrics["quarter_nll_nats"] = [round(float(q_sums[i] / max(1, q_cnts[i])), 4) for i in range(4)]
         results["horizons"][f"T{T}"] = h_metrics
 
     # Role-split GQA clock hierarchy diagnostics on 1 batch
@@ -675,6 +709,107 @@ def evaluate_gqa_ruler_and_clocks(
                     }
                 )
     return results
+
+
+def run_frozen_clock_gqa_ruler_probe(
+    raw_model: GQAScaleTransformer,
+    train_filler_tokens: np.ndarray,
+    val_tokens: np.ndarray,
+    probe_seq_len: int,
+    seq_lengths: Sequence[int] = (4096, 16384, 32768, 65536),
+    probe_steps: int = 400,
+    probe_batch_size: int = 8,
+    probe_lr: float = 5.0e-5,
+    n_eval: int = 64,
+    eval_batch_size: int = 4,
+    device: torch.device | str = "cpu",
+) -> Dict[str, Any]:
+    """Run short-context (`probe_seq_len <= T_train`) 100%-frozen-clock readout format probe and evaluate 4k..64k RULER.
+
+    Clones `raw_model` so the saved unprobed checkpoint is never mutated, freezes 100% of clock/floor/helical
+    parameters (including `u_dim` rows inside fused `W_qkvu`), adapts readout formatting strictly at short
+    `probe_seq_len`, verifies bitwise `0.0` drift on every clock parameter, and evaluates across `seq_lengths`.
+    """
+    dev = torch.device(device)
+    probe_model = copy.deepcopy(raw_model).to(dev)
+    freeze_info = freeze_gqa_clock_parameters(probe_model)
+
+    clock_snaps: Dict[str, torch.Tensor] = {}
+    for name, p in probe_model.named_parameters():
+        if any(k in name for k in GQA_CLOCK_PARAM_NAMES):
+            clock_snaps[name] = p.detach().clone()
+    u_snaps: List[torch.Tensor] = [
+        blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :].clone()
+        for blk in probe_model.blocks
+        if isinstance(blk.attn, HelicalStateGatedGQA)
+    ]
+
+    var_toks, val_toks, cue_assign, cue_query = resolve_ruler_token_pools(probe_model.cfg.vocab_size)
+    eff_probe_T = max(64, min(int(probe_seq_len), 1024, max(64, len(train_filler_tokens) - 8)))
+    use_bf16 = dev.type == "cuda" and torch.cuda.is_bf16_supported()
+    amp_ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
+
+    opt = build_optimizer(probe_model, lr=probe_lr, weight_decay=0.01, is_cuda=(dev.type == "cuda"))
+    rng = np.random.default_rng(202612)
+    modes = ("niah", "overwritten", "untouched")
+    probe_model.train()
+
+    for step_i in range(probe_steps):
+        opt.zero_grad(set_to_none=True)
+        mode = modes[step_i % 3]
+        depth = float(rng.uniform(0.1, 0.85)) if mode == "niah" else None
+        xb, yb, _ = build_ruler_variable_tracking_batch(
+            filler_tokens=train_filler_tokens,
+            var_tokens=var_toks,
+            val_tokens=val_toks,
+            cue_assign=cue_assign,
+            cue_query=cue_query,
+            batch_size=probe_batch_size,
+            seq_len=eff_probe_T,
+            n_vars=min(8, len(var_toks)),
+            n_hops_or_overwrites=max(4, eff_probe_T // 64),
+            query_mode=mode,
+            needle_depth_frac=depth,
+            rng=rng,
+            device=dev,
+        )
+        with amp_ctx:
+            last_logits, _, _ = probe_model(xb)  # (B, 1, V)
+            loss = F.cross_entropy(last_logits[:, 0, :].float(), yb)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(probe_model.parameters(), 1.0)
+        opt.step()
+
+    max_drift = 0.0
+    for name, p in probe_model.named_parameters():
+        if name in clock_snaps:
+            max_drift = max(max_drift, float((p.detach() - clock_snaps[name]).abs().max().item()))
+    u_idx = 0
+    for blk in probe_model.blocks:
+        if isinstance(blk.attn, HelicalStateGatedGQA):
+            cur_u = blk.attn.qkvu.weight.detach()[blk.attn.qkv_dim :, :]
+            max_drift = max(max_drift, float((cur_u - u_snaps[u_idx]).abs().max().item()))
+            u_idx += 1
+    if max_drift != 0.0:
+        raise RuntimeError(f"Frozen-clock probe invariant violated: max_clock_param_drift={max_drift} != 0.0")
+
+    probed_res = evaluate_gqa_ruler_and_clocks(
+        probe_model,
+        val_tokens=val_tokens,
+        seq_lengths=seq_lengths,
+        n_eval=n_eval,
+        batch_size=eval_batch_size,
+        device=dev,
+        evaluate_q_nll=False,
+    )
+    del probe_model
+    return {
+        "probe_steps": int(probe_steps),
+        "probe_seq_len": int(eff_probe_T),
+        "max_clock_param_drift": float(max_drift),
+        **freeze_info,
+        **probed_res,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -804,18 +939,37 @@ def run_training(
         tokens_seen = (step + 1) * tokens_per_step
 
         if ((step + 1) % eval_interval == 0) or (step + 1 == total_steps):
-            val_prose_nll = _eval_split(val_prose_ds)
-            val_code_nll = _eval_split(val_code_ds) if val_code_ds is not None else val_prose_nll
+            step_loss_t = torch.tensor([step_loss], device=device, dtype=torch.float64)
+            if is_ddp:
+                dist.all_reduce(step_loss_t, op=dist.ReduceOp.AVG)
+            mean_train_loss = float(step_loss_t.item())
+
+            is_final_step = (step + 1) == total_steps
+            toks_per_eval_batch = max(1, preset.micro_batch_seqs * world_size * preset.seq_len)
+            if is_final_step and preset.name != "mini_smoke":
+                prose_batches = max(1, (len(val_prose_ds.tokens) - 1) // toks_per_eval_batch)
+                code_batches = (
+                    max(1, (len(val_code_ds.tokens) - 1) // toks_per_eval_batch) if val_code_ds is not None else 0
+                )
+            else:
+                prose_batches = 16
+                code_batches = 16
+
+            val_prose_nll = _eval_split(val_prose_ds, max_batches=prose_batches)
+            val_code_nll = (
+                _eval_split(val_code_ds, max_batches=code_batches) if val_code_ds is not None else val_prose_nll
+            )
             combined_nll = 0.85 * val_prose_nll + 0.15 * val_code_nll
             dt = max(1e-6, time.perf_counter() - t_run0)
             tok_s = ((step + 1 - start_step) * tokens_per_step) / dt
             rec = {
                 "step": step + 1,
                 "tokens_seen": tokens_seen,
-                "train_loss": round(step_loss, 4),
+                "train_loss": round(mean_train_loss, 4),
                 "val_prose_nll": round(val_prose_nll, 4),
                 "val_code_nll": round(val_code_nll, 4),
                 "val_combined_nll": round(combined_nll, 4),
+                "val_full_shard": bool(is_final_step and preset.name != "mini_smoke"),
                 "lr": round(lr, 7),
                 "tok_per_sec": round(tok_s, 1),
             }
@@ -831,6 +985,16 @@ def run_training(
         if rank == 0 and (((step + 1) % ckpt_interval == 0) or (step + 1 == total_steps)):
             save_atomic_checkpoint(latest_ckpt, raw_model, optimizer, step + 1, tokens_seen, preset)
 
+    if history:
+        last_rec = history[-1]
+        summary_final = {
+            "final_val_prose_nll": last_rec["val_prose_nll"],
+            "final_val_code_nll": last_rec["val_code_nll"],
+            "final_val_combined_nll": last_rec["val_combined_nll"],
+        }
+    else:
+        summary_final = {}
+
     summary: Dict[str, Any] = {
         "preset": preset.name,
         "arm": arm,
@@ -838,6 +1002,7 @@ def run_training(
         "layer_dffs": raw_model.layer_dffs,
         "total_steps": total_steps,
         "tokens_seen": tokens_seen,
+        **summary_final,
         "history": history,
     }
 
@@ -845,13 +1010,26 @@ def run_training(
         unprobed_path = out_dir / f"{arm}_{preset.name}_unprobed_final.pt"
         save_atomic_checkpoint(unprobed_path, raw_model, optimizer, total_steps, tokens_seen, preset)
         if eval_ruler:
-            eval_lens = (preset.seq_len, preset.seq_len * 2) if preset.name == "mini_smoke" else (4096, 16384, 32768)
+            is_smoke = preset.name == "mini_smoke"
+            eval_lens = (preset.seq_len, preset.seq_len * 2) if is_smoke else (4096, 16384, 32768, 65536)
             summary["zero_shot_ruler"] = evaluate_gqa_ruler_and_clocks(
                 raw_model,
                 val_tokens=val_prose_ds.tokens,
                 seq_lengths=eval_lens,
-                n_eval=16 if preset.name == "mini_smoke" else 64,
-                batch_size=2 if preset.name == "mini_smoke" else 4,
+                n_eval=4 if is_smoke else 64,
+                batch_size=2 if is_smoke else 4,
+                device=device,
+            )
+            summary["frozen_clock_probed_ruler"] = run_frozen_clock_gqa_ruler_probe(
+                raw_model=raw_model,
+                train_filler_tokens=train_ds.tokens,
+                val_tokens=val_prose_ds.tokens,
+                probe_seq_len=min(preset.seq_len, 1024),
+                seq_lengths=eval_lens,
+                probe_steps=2 if is_smoke else 400,
+                probe_batch_size=2 if is_smoke else 8,
+                n_eval=4 if is_smoke else 64,
+                eval_batch_size=2 if is_smoke else 4,
                 device=device,
             )
         (out_dir / f"{arm}_{preset.name}_summary.json").write_text(json.dumps(summary, indent=2))

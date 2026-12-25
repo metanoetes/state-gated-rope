@@ -25,6 +25,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import jax
 import jax.numpy as jnp
+from jax.sharding import PartitionSpec as P
 import numpy as np
 
 try:
@@ -448,15 +449,137 @@ def rotate_output_forward_128(
     return jnp.stack([y0, y1], axis=-1).reshape(B, T, Hq * 128).astype(attn_out_bthd.dtype)
 
 
+def _run_shard_map(
+    fn: Any,
+    mesh: jax.sharding.Mesh,
+    in_specs: Tuple[P, ...],
+    out_specs: P,
+) -> Any:
+    """Compatibility wrapper across `jax.shard_map` (JAX >= 0.8) and `jax.experimental.shard_map.shard_map`."""
+    top_smap = getattr(jax, "shard_map", None)
+    if top_smap is not None:
+        return top_smap(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_vma=False)
+    from jax.experimental.shard_map import shard_map as exp_smap
+
+    return exp_smap(fn, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_rep=False)
+
+
+def tpu_splash_gqa_attention(
+    q_bthd: jax.Array,
+    k_bthd: jax.Array,
+    v_bthd: jax.Array,
+    mesh: Optional[jax.sharding.Mesh] = None,
+    interpret: bool = False,
+) -> jax.Array:
+    """Execute Pallas `splash_attention` (`128`-aligned causal GQA/MQA), sharding across `('data', 'fsdp')` when multi-chip."""
+    assert tpu_splash is not None
+    B, T_q, Hq, D = q_bthd.shape
+    T_kv = k_bthd.shape[1]
+    Hk = k_bthd.shape[2]
+
+    mask = tpu_splash.CausalMask(shape=(T_q, T_kv))
+    block_sizes = tpu_splash.BlockSizes(
+        block_q=128,
+        block_kv=128,
+        block_kv_compute=128,
+        block_q_dkv=128,
+        block_kv_dkv=128,
+        block_kv_dkv_compute=128,
+        block_q_dq=128,
+        block_kv_dq=128,
+    )
+    # SplashAttention requires Q pre-scaled by 1/sqrt(D)
+    q_bhtd = (q_bthd.astype(jnp.float32) * (1.0 / math.sqrt(float(D)))).astype(q_bthd.dtype).transpose(0, 2, 1, 3)
+    k_bhtd = k_bthd.transpose(0, 2, 1, 3)
+    v_bhtd = v_bthd.transpose(0, 2, 1, 3)
+
+    if mesh is not None and mesh.size > 1 and "data" in mesh.axis_names:
+        data_size = int(mesh.shape["data"])
+        fsdp_size = int(mesh.shape["fsdp"]) if "fsdp" in mesh.axis_names else 1
+        data_axis = "data" if (data_size > 1 and B % data_size == 0) else None
+
+        if fsdp_size > 1 and (Hq % fsdp_size == 0) and (Hk % fsdp_size == 0):
+            hq_local = Hq // fsdp_size
+            kernel = tpu_splash.make_splash_mha(
+                tpu_splash.MultiHeadMask(masks=[mask] * hq_local),
+                head_shards=1,
+                q_seq_shards=1,
+                block_sizes=block_sizes,
+                interpret=interpret,
+            )
+            spec_sh = P(data_axis, "fsdp", None, None)
+            out_bhtd = _run_shard_map(
+                lambda ql, kl, vl: jax.vmap(kernel)(ql, kl, vl),
+                mesh=mesh,
+                in_specs=(spec_sh, spec_sh, spec_sh),
+                out_specs=spec_sh,
+            )(q_bhtd, k_bhtd, v_bhtd)
+            return out_bhtd.transpose(0, 2, 1, 3)
+
+        if fsdp_size > 1 and (Hq % fsdp_size == 0) and (fsdp_size % Hk == 0):
+            hq_local = Hq // fsdp_size
+            chips_per_kv = fsdp_size // Hk
+            kernel = tpu_splash.make_splash_mha(
+                tpu_splash.MultiHeadMask(masks=[mask] * hq_local),
+                head_shards=1,
+                q_seq_shards=1,
+                block_sizes=block_sizes,
+                interpret=interpret,
+            )
+            spec_q = P(data_axis, "fsdp", None, None)
+            spec_kv = P(data_axis, None, None, None)
+
+            def _local_gqa_splash(ql: jax.Array, k_rep: jax.Array, v_rep: jax.Array) -> jax.Array:
+                hk_idx = jax.lax.axis_index("fsdp") // chips_per_kv
+                k_sub = jax.lax.dynamic_slice_in_dim(k_rep, hk_idx, 1, axis=1)
+                v_sub = jax.lax.dynamic_slice_in_dim(v_rep, hk_idx, 1, axis=1)
+                return jax.vmap(kernel)(ql, k_sub, v_sub)
+
+            out_bhtd = _run_shard_map(
+                _local_gqa_splash,
+                mesh=mesh,
+                in_specs=(spec_q, spec_kv, spec_kv),
+                out_specs=spec_q,
+            )(q_bhtd, k_bhtd, v_bhtd)
+            return out_bhtd.transpose(0, 2, 1, 3)
+
+        kernel = tpu_splash.make_splash_mha(
+            tpu_splash.MultiHeadMask(masks=[mask] * Hq),
+            head_shards=1,
+            q_seq_shards=1,
+            block_sizes=block_sizes,
+            interpret=interpret,
+        )
+        spec_d = P(data_axis, None, None, None)
+        out_bhtd = _run_shard_map(
+            lambda ql, kl, vl: jax.vmap(kernel)(ql, kl, vl),
+            mesh=mesh,
+            in_specs=(spec_d, spec_d, spec_d),
+            out_specs=spec_d,
+        )(q_bhtd, k_bhtd, v_bhtd)
+        return out_bhtd.transpose(0, 2, 1, 3)
+
+    kernel = tpu_splash.make_splash_mha(
+        tpu_splash.MultiHeadMask(masks=[mask] * Hq),
+        head_shards=1,
+        q_seq_shards=1,
+        block_sizes=block_sizes,
+        interpret=interpret,
+    )
+    out_bhtd = jax.vmap(kernel)(q_bhtd, k_bhtd, v_bhtd)
+    return out_bhtd.transpose(0, 2, 1, 3)
+
+
 def _helical_dot_product_attention(
     cfg: JaxHelicalGQAConfig,
     q_bthd: jax.Array,
     k_bthd: jax.Array,
     v_bthd: jax.Array,
     is_causal: bool,
+    mesh: Optional[jax.sharding.Mesh] = None,
 ) -> jax.Array:
     """Dispatch unmodified Pallas `splash_attention` on TPU (`128`-aligned causal) or XLA `dot_product_attention`."""
-    B, T_q, Hq, D = q_bthd.shape
+    _, T_q, _, _ = q_bthd.shape
     T_kv = k_bthd.shape[1]
     if (
         is_causal
@@ -466,26 +589,7 @@ def _helical_dot_product_attention(
         and jax.default_backend() == "tpu"
         and (T_q >= 128 and T_q % 128 == 0)
     ):
-        assert tpu_splash is not None
-        mask = tpu_splash.CausalMask(shape=(T_q, T_kv))
-        multi_mask = tpu_splash.MultiHeadMask(masks=[mask] * Hq)
-        block_sizes = tpu_splash.BlockSizes(
-            block_q=128,
-            block_kv=128,
-            block_kv_compute=128,
-            block_q_dkv=128,
-            block_kv_dkv=128,
-            block_kv_dkv_compute=128,
-            block_q_dq=128,
-            block_kv_dq=128,
-        )
-        kernel = tpu_splash.make_splash_mha(multi_mask, head_shards=1, q_seq_shards=1, block_sizes=block_sizes)
-        # SplashAttention scales internally only if Q is pre-scaled by 1/sqrt(D)
-        q_bhtd = (q_bthd.astype(jnp.float32) * (1.0 / math.sqrt(float(D)))).astype(q_bthd.dtype).transpose(0, 2, 1, 3)
-        k_bhtd = k_bthd.transpose(0, 2, 1, 3)
-        v_bhtd = v_bthd.transpose(0, 2, 1, 3)
-        out_bhtd = jax.vmap(kernel)(q_bhtd, k_bhtd, v_bhtd)
-        return out_bhtd.transpose(0, 2, 1, 3)
+        return tpu_splash_gqa_attention(q_bthd, k_bthd, v_bthd, mesh=mesh)
 
     return jax.nn.dot_product_attention(q_bthd, k_bthd, v_bthd, is_causal=is_causal)
 
@@ -495,6 +599,7 @@ def jax_helical_gqa_forward(
     params: Dict[str, jax.Array],
     x: jax.Array,
     return_diagnostics: bool = False,
+    mesh: Optional[jax.sharding.Mesh] = None,
 ) -> Tuple[jax.Array, Optional[Dict[str, jax.Array]]]:
     """Full causal forward pass for `x: (B, T, d_model)` matching `HelicalStateGatedGQA.forward`."""
     if cfg.split_bf16 and x.dtype == jnp.float16:
@@ -514,7 +619,7 @@ def jax_helical_gqa_forward(
     inv_freq = _inv_freq_128(cfg.rope_base)
 
     q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock, lambdas, inv_freq)
-    attn_out = _helical_dot_product_attention(cfg, q_128, k_128, v_128, is_causal=True)
+    attn_out = _helical_dot_product_attention(cfg, q_128, k_128, v_128, is_causal=True, mesh=mesh)
 
     if cfg.clock_mode != "fox":
         out_btd = rotate_output_forward_128(attn_out, clock, inv_freq, cfg.n_heads, cfg.n_kv_heads)
