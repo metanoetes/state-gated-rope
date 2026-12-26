@@ -414,7 +414,25 @@ def test_gqa_v21_optional_vault_mscale_causal_prefix_and_kv_cache_invariance() -
         kv_logits = torch.cat(outs, dim=1)
         assert (scaled_logits - kv_logits).abs().max().item() < 2e-5
 
-        # 4. Disabling restores exact bit-identical baseline logits
+        # 4. Optional power=1.0 (Llama-4 unsquared) vs default power=2.0 (YaRN-squared) preserves Q1 and differs on Q2+
+        m.set_vault_mscale(True, orig_max_len=12, coeff=0.1, power=1.0)
+        lin_logits, _, _ = m(seq, targets=seq)
+        assert torch.equal(base_logits[:, :12, :], lin_logits[:, :12, :])
+        assert (scaled_logits[:, 12:, :] - lin_logits[:, 12:, :]).abs().max().item() > 1e-4
+        for bad_kwargs in (
+            {"orig_max_len": 12, "power": 0.0},
+            {"orig_max_len": 12, "power": float("nan")},
+            {"orig_max_len": 12, "power": float("inf")},
+            {"orig_max_len": 12, "coeff": -0.5, "power": 1.5},
+            {"orig_max_len": 12, "coeff": float("nan")},
+            {"orig_max_len": 12, "coeff": float("inf")},
+            {"orig_max_len": True},
+            {"orig_max_len": float("inf")},  # type: ignore[dict-item]
+        ):
+            with pytest.raises(ValueError):
+                m.set_vault_mscale(True, **bad_kwargs)  # type: ignore[arg-type]
+
+        # 5. Disabling restores exact bit-identical baseline logits
         m.set_vault_mscale(False)
         restored_logits, _, _ = m(seq, targets=seq)
         assert torch.equal(base_logits, restored_logits)

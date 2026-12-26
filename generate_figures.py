@@ -411,6 +411,167 @@ def build_fig4_per_position_loss(pos_data: dict, out_path: Path) -> None:
     out_path.write_text("\n".join(svg))
 
 
+def build_fig5_cross_modality_audio(out_path: Path) -> None:
+    """Three-panel cross-modality 8-arm 124.8M kyutai/mimi RVQ-0 audio codec figure:
+    (A) ID MLS Test vs. 16k (22-min) NLL dumbbell,
+    (B) VoiceBank-DEMAND OOD noisy+2s ambient-noise vault-clock immunity,
+    (C) Zero-probe T=8k speaker-resumption gain (23x Arm 8 pure-NoPE recovery).
+    All values verified directly against helical-mrope 8-arm closure JSONs (500.17M tok/arm, seed=0).
+    """
+    W, H = 960, 385
+    svg: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+        'style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">'
+    ]
+
+    # ------------------------------------------------------------------
+    # Panel A: 8-Arm ID MLS Test NLL vs. 16k Single-Chapter NLL Dumbbell
+    # ------------------------------------------------------------------
+    ax_x, ax_y, ax_w, ax_h = 128, 56, 224, 250
+    svg.append('<text x="16" y="27" font-size="12.5" font-weight="700" fill="#111827">A. 8-Arm 124.8M Mimi Audio: ID vs. 16k NLL (↓)</text>')
+    svg.append(f'<rect x="{ax_x}" y="{ax_y}" width="{ax_w}" height="{ax_h}" fill="#fafafa" stroke="#d1d5db"/>')
+
+    x_min_a, x_max_a = 3.70, 4.28
+
+    def px_a(val: float) -> float:
+        return ax_x + (val - x_min_a) / (x_max_a - x_min_a) * ax_w
+
+    for xv in [3.75, 3.90, 4.05, 4.20]:
+        xx = px_a(xv)
+        svg.append(f'<line x1="{xx:.1f}" y1="{ax_y}" x2="{xx:.1f}" y2="{ax_y+ax_h}" stroke="#e5e7eb"/>')
+        svg.append(f'<text x="{xx:.1f}" y="{ax_y+ax_h+16}" font-size="10" fill="#4b5563" text-anchor="middle">{xv:.2f}</text>')
+
+    rows_a = [
+        ("Std RoPE", 3.77365, 4.1951, "#64748b", "#dc2626", False),
+        ("CD-RoPE (causal)", 3.77862, 4.2077, "#64748b", "#dc2626", False),
+        ("FoX (Dekker)", 3.75526, 3.7772, "#94a3b8", "#b45309", False),
+        ("Helical (text def.)", 3.75557, 3.7830, "#64748b", "#475569", False),
+        ("Helical + deadzone", 3.75370, 3.7809, "#64748b", "#475569", False),
+        ("Decoupled (Arm 7)", 3.74371, 3.7740, "#0d9488", "#0f766e", False),
+        ("NoPE Vault (Arm 8)", 3.74587, 3.7709, "#0d9488", "#0f766e", True),
+        ("Split-EMA2 (Arm 6)", 3.73706, 3.7647, "#0f766e", "#115e59", True),
+    ]
+    step_y = ax_h / (len(rows_a) + 0.4)
+    for idx, (lbl, id_v, k16_v, c_id, c_16, bold) in enumerate(rows_a):
+        yy = ax_y + step_y * (idx + 0.7)
+        svg.append(f'<line x1="{ax_x}" y1="{yy:.1f}" x2="{ax_x+ax_w}" y2="{yy:.1f}" stroke="#f3f4f6"/>')
+        fw = ' font-weight="700"' if bold else ""
+        fc = "#0f766e" if bold else "#374151"
+        svg.append(f'<text x="{ax_x-6}" y="{yy+3.5:.1f}" font-size="10"{fw} fill="{fc}" text-anchor="end">{_esc(lbl)}</text>')
+        x1, x2 = px_a(id_v), px_a(k16_v)
+        svg.append(f'<line x1="{x1:.1f}" y1="{yy:.1f}" x2="{x2:.1f}" y2="{yy:.1f}" stroke="{c_16}" stroke-width="2.2"/>')
+        svg.append(f'<circle cx="{x1:.1f}" cy="{yy:.1f}" r="4.0" fill="#ffffff" stroke="{c_id}" stroke-width="2.0"/>')
+        svg.append(f'<circle cx="{x2:.1f}" cy="{yy:.1f}" r="4.2" fill="{c_16}"/>')
+        if k16_v > 4.0:
+            svg.append(f'<text x="{x2-5:.1f}" y="{yy-6:.1f}" font-size="8.8" font-weight="700" fill="#dc2626" text-anchor="end">{k16_v:.3f}</text>')
+        else:
+            svg.append(f'<text x="{x2+7:.1f}" y="{yy+3.3:.1f}" font-size="8.8"{fw} fill="{c_16}">{id_v:.3f} → {k16_v:.3f}</text>')
+
+    svg.append(f'<text x="{ax_x + ax_w/2:.1f}" y="{ax_y+ax_h+35}" font-size="10.8" font-weight="600" fill="#374151" text-anchor="middle">Cross-Entropy NLL (nats ↓)</text>')
+    # Panel A legend
+    svg.append(f'<circle cx="{ax_x+12}" cy="364" r="3.8" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>')
+    svg.append(f'<text x="{ax_x+20}" y="368" font-size="9.8" fill="#374151">MLS Test (ID)</text>')
+    svg.append(f'<circle cx="{ax_x+108}" cy="364" r="4.0" fill="#0f766e"/>')
+    svg.append(f'<text x="{ax_x+116}" y="368" font-size="9.8" fill="#374151">16k (22m) NLL</text>')
+
+    # ------------------------------------------------------------------
+    # Panel B: OOD VoiceBank noisy+2s Ambient-Noise Vault Clock Immunity
+    # ------------------------------------------------------------------
+    bx_x, bx_y, bx_w, bx_h = 404, 56, 238, 250
+    svg.append(f'<text x="{bx_x-16}" y="27" font-size="12.5" font-weight="700" fill="#111827">B. VoiceBank Noisy+2s Vault Clock Ratio</text>')
+    svg.append(f'<rect x="{bx_x}" y="{bx_y}" width="{bx_w}" height="{bx_h}" fill="#fafafa" stroke="#d1d5db"/>')
+
+    y_max_b = 5.0
+
+    def py_b(v: float) -> float:
+        return bx_y + (1.0 - v / y_max_b) * bx_h
+
+    for yv in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]:
+        yy = py_b(yv)
+        svg.append(f'<line x1="{bx_x}" y1="{yy:.1f}" x2="{bx_x+bx_w}" y2="{yy:.1f}" stroke="#e5e7eb"/>')
+        svg.append(f'<text x="{bx_x-6}" y="{yy+3.5:.1f}" font-size="10" fill="#4b5563" text-anchor="end">{yv:.0f}×</text>')
+
+    # Reference line for 1.451x unfiltered raw frame expansion
+    y_raw = py_b(1.451)
+    svg.append(f'<line x1="{bx_x}" y1="{y_raw:.1f}" x2="{bx_x+bx_w}" y2="{y_raw:.1f}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,3"/>')
+    svg.append(f'<text x="{bx_x+bx_w-4}" y="{y_raw-4:.1f}" font-size="8.8" font-weight="600" fill="#475569" text-anchor="end">1.45× raw frames</text>')
+
+    bars_b = [
+        ("FoX\nDekker", 4.604, "#dc2626", "4.60×"),
+        ("RoPE /\nCD-R", 1.451, "#94a3b8", "1.45×"),
+        ("Helical\ndefault", 1.157, "#64748b", "1.16×"),
+        ("Arm 7\nDec.", 1.130, "#14b8a6", "1.13×"),
+        ("Arm 6\nSplit", 1.009, "#0f766e", "1.01×"),
+        ("Arm 8\nNoPE", 0.000, "#115e59", "0.00×"),
+    ]
+    bw_b = 24
+    gap_b = (bx_w - len(bars_b) * bw_b) / (len(bars_b) + 1)
+    for idx, (lbl, val, col, vtxt) in enumerate(bars_b):
+        cx = bx_x + gap_b + idx * (bw_b + gap_b)
+        top = py_b(val)
+        bh = max(2.0, (bx_y + bx_h) - top) if val > 0 else 2.5
+        top_draw = top if val > 0 else (bx_y + bx_h - 2.5)
+        svg.append(f'<rect x="{cx:.1f}" y="{top_draw:.1f}" width="{bw_b}" height="{bh:.1f}" rx="2.5" fill="{col}"/>')
+        svg.append(f'<text x="{cx + bw_b/2:.1f}" y="{top_draw - 5:.1f}" font-size="9" font-weight="700" fill="{col}" text-anchor="middle">{vtxt}</text>')
+        parts = lbl.split("\n")
+        svg.append(f'<text x="{cx + bw_b/2:.1f}" y="{bx_y + bx_h + 14}" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">{_esc(parts[0])}</text>')
+        svg.append(f'<text x="{cx + bw_b/2:.1f}" y="{bx_y + bx_h + 25}" font-size="8.3" fill="#6b7280" text-anchor="middle">{_esc(parts[1])}</text>')
+
+    svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="366" font-size="9.8" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6 freezes 98% of noise ticks; FoX blows up 4.6×</text>')
+
+    # ------------------------------------------------------------------
+    # Panel C: Zero-Probe Matched-Control T=8k Speaker Resumption Gain
+    # ------------------------------------------------------------------
+    cx_x, cx_y, cx_w, cx_h = 702, 56, 238, 250
+    svg.append(f'<text x="{cx_x-18}" y="27" font-size="12.5" font-weight="700" fill="#111827">C. T=8k Speaker Resumption (48 Trials)</text>')
+    svg.append(f'<rect x="{cx_x}" y="{cx_y}" width="{cx_w}" height="{cx_h}" fill="#fafafa" stroke="#d1d5db"/>')
+
+    y_min_c, y_max_c = -0.0005, 0.0036
+
+    def py_c(v: float) -> float:
+        return cx_y + (1.0 - (v - y_min_c) / (y_max_c - y_min_c)) * cx_h
+
+    for yv in [0.0, 0.001, 0.002, 0.003]:
+        yy = py_c(yv)
+        dash = ' stroke-dasharray="3,3"' if yv == 0.0 else ""
+        col_g = "#9ca3af" if yv == 0.0 else "#e5e7eb"
+        svg.append(f'<line x1="{cx_x}" y1="{yy:.1f}" x2="{cx_x+cx_w}" y2="{yy:.1f}" stroke="{col_g}"{dash}/>')
+        svg.append(f'<text x="{cx_x-6}" y="{yy+3.5:.1f}" font-size="9.5" fill="#4b5563" text-anchor="end">{yv:+.3f}</text>')
+
+    bars_c = [
+        ("Helical\ntext-def", -0.00008, 0.00009, "#94a3b8", "-.0001", "40%"),
+        ("Arm 6\nSplit-2", 0.00009, 0.00015, "#64748b", "+.0001", "54%"),
+        ("Arm 7\nDecoup.", 0.00018, 0.00012, "#94a3b8", "+.0002", "54%"),
+        ("FoX\nDekker", 0.00242, 0.00091, "#b45309", "+.0024", "71%"),
+        ("Arm 8\n(raw)", 0.00204, 0.00052, "#0d9488", "+.0020", "77%"),
+        ("Arm 8\n(+vm)", 0.00226, 0.00057, "#115e59", "+.0023", "71%"),
+    ]
+    bw_c = 26
+    gap_c = (cx_w - len(bars_c) * bw_c) / (len(bars_c) + 1)
+    y0_c = py_c(0.0)
+    for idx, (lbl, val, se, col, vtxt, winp) in enumerate(bars_c):
+        bx = cx_x + gap_c + idx * (bw_c + gap_c)
+        yv = py_c(val)
+        top = min(yv, y0_c)
+        bh = max(2.0, abs(yv - y0_c))
+        svg.append(f'<rect x="{bx:.1f}" y="{top:.1f}" width="{bw_c}" height="{bh:.1f}" rx="2.5" fill="{col}"/>')
+        # SE error bar
+        y_hi, y_lo = py_c(min(y_max_c - 0.0001, val + se)), py_c(max(y_min_c + 0.0001, val - se))
+        mx = bx + bw_c / 2
+        svg.append(f'<line x1="{mx:.1f}" y1="{y_hi:.1f}" x2="{mx:.1f}" y2="{y_lo:.1f}" stroke="#111827" stroke-width="1.3"/>')
+        svg.append(f'<line x1="{mx-3.5:.1f}" y1="{y_hi:.1f}" x2="{mx+3.5:.1f}" y2="{y_hi:.1f}" stroke="#111827" stroke-width="1.3"/>')
+        svg.append(f'<line x1="{mx-3.5:.1f}" y1="{y_lo:.1f}" x2="{mx+3.5:.1f}" y2="{y_lo:.1f}" stroke="#111827" stroke-width="1.3"/>')
+        lbl_y = min(top, y_hi) - 4.5
+        svg.append(f'<text x="{mx:.1f}" y="{lbl_y:.1f}" font-size="8.4" font-weight="700" fill="{col}" text-anchor="middle">{vtxt}</text>')
+        parts = lbl.split("\n")
+        svg.append(f'<text x="{mx:.1f}" y="{cx_y + cx_h + 14}" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">{_esc(parts[0])}</text>')
+        svg.append(f'<text x="{mx:.1f}" y="{cx_y + cx_h + 25}" font-size="8.4" fill="#6b7280" text-anchor="middle">{_esc(parts[1])}</text>')
+
+    svg.append(f'<text x="{cx_x + cx_w/2:.1f}" y="366" font-size="9.2" font-weight="600" fill="#0f766e" text-anchor="middle">Pure-NoPE hk=0: 20–23× T=8k gain (77% raw / 71% +vm)</text>')
+    svg.append("</svg>")
+    out_path.write_text("\n".join(svg))
+
+
 def main() -> None:
     root = Path(__file__).resolve().parent
     data = json.loads((root / "results" / "fineweb_124m_all_9runs_4p5B.json").read_text())
@@ -432,6 +593,10 @@ def main() -> None:
         fig4_svg = fig_dir / "fig4_per_position_loss_4096.svg"
         build_fig4_per_position_loss(pos_data, fig4_svg)
         svgs.append(fig4_svg)
+
+    fig5_svg = fig_dir / "fig5_cross_modality_audio_124m.svg"
+    build_fig5_cross_modality_audio(fig5_svg)
+    svgs.append(fig5_svg)
 
     pdfs = []
     for s_path in svgs:

@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 385" width="960" height="385" style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">
+<text x="16" y="27" font-size="12.5" font-weight="700" fill="#111827">A. 8-Arm 124.8M Mimi Audio: ID vs. 16k NLL (↓)</text>
+<rect x="128" y="56" width="224" height="250" fill="#fafafa" stroke="#d1d5db"/>
+<line x1="147.3" y1="56" x2="147.3" y2="306" stroke="#e5e7eb"/>
+<text x="147.3" y="322" font-size="10" fill="#4b5563" text-anchor="middle">3.75</text>
+<line x1="205.2" y1="56" x2="205.2" y2="306" stroke="#e5e7eb"/>
+<text x="205.2" y="322" font-size="10" fill="#4b5563" text-anchor="middle">3.90</text>
+<line x1="263.2" y1="56" x2="263.2" y2="306" stroke="#e5e7eb"/>
+<text x="263.2" y="322" font-size="10" fill="#4b5563" text-anchor="middle">4.05</text>
+<line x1="321.1" y1="56" x2="321.1" y2="306" stroke="#e5e7eb"/>
+<text x="321.1" y="322" font-size="10" fill="#4b5563" text-anchor="middle">4.20</text>
+<line x1="128" y1="76.8" x2="352" y2="76.8" stroke="#f3f4f6"/>
+<text x="122" y="80.3" font-size="10" fill="#374151" text-anchor="end">Std RoPE</text>
+<line x1="156.4" y1="76.8" x2="319.2" y2="76.8" stroke="#dc2626" stroke-width="2.2"/>
+<circle cx="156.4" cy="76.8" r="4.0" fill="#ffffff" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="319.2" cy="76.8" r="4.2" fill="#dc2626"/>
+<text x="314.2" y="70.8" font-size="8.8" font-weight="700" fill="#dc2626" text-anchor="end">4.195</text>
+<line x1="128" y1="106.6" x2="352" y2="106.6" stroke="#f3f4f6"/>
+<text x="122" y="110.1" font-size="10" fill="#374151" text-anchor="end">CD-RoPE (causal)</text>
+<line x1="158.4" y1="106.6" x2="324.1" y2="106.6" stroke="#dc2626" stroke-width="2.2"/>
+<circle cx="158.4" cy="106.6" r="4.0" fill="#ffffff" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="324.1" cy="106.6" r="4.2" fill="#dc2626"/>
+<text x="319.1" y="100.6" font-size="8.8" font-weight="700" fill="#dc2626" text-anchor="end">4.208</text>
+<line x1="128" y1="136.4" x2="352" y2="136.4" stroke="#f3f4f6"/>
+<text x="122" y="139.9" font-size="10" fill="#374151" text-anchor="end">FoX (Dekker)</text>
+<line x1="149.3" y1="136.4" x2="157.8" y2="136.4" stroke="#b45309" stroke-width="2.2"/>
+<circle cx="149.3" cy="136.4" r="4.0" fill="#ffffff" stroke="#94a3b8" stroke-width="2.0"/>
+<circle cx="157.8" cy="136.4" r="4.2" fill="#b45309"/>
+<text x="164.8" y="139.7" font-size="8.8" fill="#b45309">3.755 → 3.777</text>
+<line x1="128" y1="166.1" x2="352" y2="166.1" stroke="#f3f4f6"/>
+<text x="122" y="169.6" font-size="10" fill="#374151" text-anchor="end">Helical (text def.)</text>
+<line x1="149.5" y1="166.1" x2="160.1" y2="166.1" stroke="#475569" stroke-width="2.2"/>
+<circle cx="149.5" cy="166.1" r="4.0" fill="#ffffff" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="160.1" cy="166.1" r="4.2" fill="#475569"/>
+<text x="167.1" y="169.4" font-size="8.8" fill="#475569">3.756 → 3.783</text>
+<line x1="128" y1="195.9" x2="352" y2="195.9" stroke="#f3f4f6"/>
+<text x="122" y="199.4" font-size="10" fill="#374151" text-anchor="end">Helical + deadzone</text>
+<line x1="148.7" y1="195.9" x2="159.2" y2="195.9" stroke="#475569" stroke-width="2.2"/>
+<circle cx="148.7" cy="195.9" r="4.0" fill="#ffffff" stroke="#64748b" stroke-width="2.0"/>
+<circle cx="159.2" cy="195.9" r="4.2" fill="#475569"/>
+<text x="166.2" y="199.2" font-size="8.8" fill="#475569">3.754 → 3.781</text>
+<line x1="128" y1="225.6" x2="352" y2="225.6" stroke="#f3f4f6"/>
+<text x="122" y="229.1" font-size="10" fill="#374151" text-anchor="end">Decoupled (Arm 7)</text>
+<line x1="144.9" y1="225.6" x2="156.6" y2="225.6" stroke="#0f766e" stroke-width="2.2"/>
+<circle cx="144.9" cy="225.6" r="4.0" fill="#ffffff" stroke="#0d9488" stroke-width="2.0"/>
+<circle cx="156.6" cy="225.6" r="4.2" fill="#0f766e"/>
+<text x="163.6" y="228.9" font-size="8.8" fill="#0f766e">3.744 → 3.774</text>
+<line x1="128" y1="255.4" x2="352" y2="255.4" stroke="#f3f4f6"/>
+<text x="122" y="258.9" font-size="10" font-weight="700" fill="#0f766e" text-anchor="end">NoPE Vault (Arm 8)</text>
+<line x1="145.7" y1="255.4" x2="155.4" y2="255.4" stroke="#0f766e" stroke-width="2.2"/>
+<circle cx="145.7" cy="255.4" r="4.0" fill="#ffffff" stroke="#0d9488" stroke-width="2.0"/>
+<circle cx="155.4" cy="255.4" r="4.2" fill="#0f766e"/>
+<text x="162.4" y="258.7" font-size="8.8" font-weight="700" fill="#0f766e">3.746 → 3.771</text>
+<line x1="128" y1="285.2" x2="352" y2="285.2" stroke="#f3f4f6"/>
+<text x="122" y="288.7" font-size="10" font-weight="700" fill="#0f766e" text-anchor="end">Split-EMA2 (Arm 6)</text>
+<line x1="142.3" y1="285.2" x2="153.0" y2="285.2" stroke="#115e59" stroke-width="2.2"/>
+<circle cx="142.3" cy="285.2" r="4.0" fill="#ffffff" stroke="#0f766e" stroke-width="2.0"/>
+<circle cx="153.0" cy="285.2" r="4.2" fill="#115e59"/>
+<text x="160.0" y="288.5" font-size="8.8" font-weight="700" fill="#115e59">3.737 → 3.765</text>
+<text x="240.0" y="341" font-size="10.8" font-weight="600" fill="#374151" text-anchor="middle">Cross-Entropy NLL (nats ↓)</text>
+<circle cx="140" cy="364" r="3.8" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>
+<text x="148" y="368" font-size="9.8" fill="#374151">MLS Test (ID)</text>
+<circle cx="236" cy="364" r="4.0" fill="#0f766e"/>
+<text x="244" y="368" font-size="9.8" fill="#374151">16k (22m) NLL</text>
+<text x="388" y="27" font-size="12.5" font-weight="700" fill="#111827">B. VoiceBank Noisy+2s Vault Clock Ratio</text>
+<rect x="404" y="56" width="238" height="250" fill="#fafafa" stroke="#d1d5db"/>
+<line x1="404" y1="306.0" x2="642" y2="306.0" stroke="#e5e7eb"/>
+<text x="398" y="309.5" font-size="10" fill="#4b5563" text-anchor="end">0×</text>
+<line x1="404" y1="256.0" x2="642" y2="256.0" stroke="#e5e7eb"/>
+<text x="398" y="259.5" font-size="10" fill="#4b5563" text-anchor="end">1×</text>
+<line x1="404" y1="206.0" x2="642" y2="206.0" stroke="#e5e7eb"/>
+<text x="398" y="209.5" font-size="10" fill="#4b5563" text-anchor="end">2×</text>
+<line x1="404" y1="156.0" x2="642" y2="156.0" stroke="#e5e7eb"/>
+<text x="398" y="159.5" font-size="10" fill="#4b5563" text-anchor="end">3×</text>
+<line x1="404" y1="106.0" x2="642" y2="106.0" stroke="#e5e7eb"/>
+<text x="398" y="109.5" font-size="10" fill="#4b5563" text-anchor="end">4×</text>
+<line x1="404" y1="56.0" x2="642" y2="56.0" stroke="#e5e7eb"/>
+<text x="398" y="59.5" font-size="10" fill="#4b5563" text-anchor="end">5×</text>
+<line x1="404" y1="233.4" x2="642" y2="233.4" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,3"/>
+<text x="638" y="229.4" font-size="8.8" font-weight="600" fill="#475569" text-anchor="end">1.45× raw frames</text>
+<rect x="417.4" y="75.8" width="24" height="230.2" rx="2.5" fill="#dc2626"/>
+<text x="429.4" y="70.8" font-size="9" font-weight="700" fill="#dc2626" text-anchor="middle">4.60×</text>
+<text x="429.4" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">FoX</text>
+<text x="429.4" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">Dekker</text>
+<rect x="454.9" y="233.4" width="24" height="72.6" rx="2.5" fill="#94a3b8"/>
+<text x="466.9" y="228.4" font-size="9" font-weight="700" fill="#94a3b8" text-anchor="middle">1.45×</text>
+<text x="466.9" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">RoPE /</text>
+<text x="466.9" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">CD-R</text>
+<rect x="492.3" y="248.1" width="24" height="57.9" rx="2.5" fill="#64748b"/>
+<text x="504.3" y="243.1" font-size="9" font-weight="700" fill="#64748b" text-anchor="middle">1.16×</text>
+<text x="504.3" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">Helical</text>
+<text x="504.3" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">default</text>
+<rect x="529.7" y="249.5" width="24" height="56.5" rx="2.5" fill="#14b8a6"/>
+<text x="541.7" y="244.5" font-size="9" font-weight="700" fill="#14b8a6" text-anchor="middle">1.13×</text>
+<text x="541.7" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">Arm 7</text>
+<text x="541.7" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">Dec.</text>
+<rect x="567.1" y="255.6" width="24" height="50.4" rx="2.5" fill="#0f766e"/>
+<text x="579.1" y="250.6" font-size="9" font-weight="700" fill="#0f766e" text-anchor="middle">1.01×</text>
+<text x="579.1" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">Arm 6</text>
+<text x="579.1" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">Split</text>
+<rect x="604.6" y="303.5" width="24" height="2.5" rx="2.5" fill="#115e59"/>
+<text x="616.6" y="298.5" font-size="9" font-weight="700" fill="#115e59" text-anchor="middle">0.00×</text>
+<text x="616.6" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">Arm 8</text>
+<text x="616.6" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">NoPE</text>
+<text x="523.0" y="366" font-size="9.8" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6 freezes 98% of noise ticks; FoX blows up 4.6×</text>
+<text x="684" y="27" font-size="12.5" font-weight="700" fill="#111827">C. T=8k Speaker Resumption (48 Trials)</text>
+<rect x="702" y="56" width="238" height="250" fill="#fafafa" stroke="#d1d5db"/>
+<line x1="702" y1="275.5" x2="940" y2="275.5" stroke="#9ca3af" stroke-dasharray="3,3"/>
+<text x="696" y="279.0" font-size="9.5" fill="#4b5563" text-anchor="end">+0.000</text>
+<line x1="702" y1="214.5" x2="940" y2="214.5" stroke="#e5e7eb"/>
+<text x="696" y="218.0" font-size="9.5" fill="#4b5563" text-anchor="end">+0.001</text>
+<line x1="702" y1="153.6" x2="940" y2="153.6" stroke="#e5e7eb"/>
+<text x="696" y="157.1" font-size="9.5" fill="#4b5563" text-anchor="end">+0.002</text>
+<line x1="702" y1="92.6" x2="940" y2="92.6" stroke="#e5e7eb"/>
+<text x="696" y="96.1" font-size="9.5" fill="#4b5563" text-anchor="end">+0.003</text>
+<rect x="713.7" y="275.5" width="26" height="4.9" rx="2.5" fill="#94a3b8"/>
+<line x1="726.7" y1="274.9" x2="726.7" y2="285.9" stroke="#111827" stroke-width="1.3"/>
+<line x1="723.2" y1="274.9" x2="730.2" y2="274.9" stroke="#111827" stroke-width="1.3"/>
+<line x1="723.2" y1="285.9" x2="730.2" y2="285.9" stroke="#111827" stroke-width="1.3"/>
+<text x="726.7" y="270.4" font-size="8.4" font-weight="700" fill="#94a3b8" text-anchor="middle">-.0001</text>
+<text x="726.7" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">Helical</text>
+<text x="726.7" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">text-def</text>
+<rect x="751.4" y="270.0" width="26" height="5.5" rx="2.5" fill="#64748b"/>
+<line x1="764.4" y1="260.9" x2="764.4" y2="279.2" stroke="#111827" stroke-width="1.3"/>
+<line x1="760.9" y1="260.9" x2="767.9" y2="260.9" stroke="#111827" stroke-width="1.3"/>
+<line x1="760.9" y1="279.2" x2="767.9" y2="279.2" stroke="#111827" stroke-width="1.3"/>
+<text x="764.4" y="256.4" font-size="8.4" font-weight="700" fill="#64748b" text-anchor="middle">+.0001</text>
+<text x="764.4" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">Arm 6</text>
+<text x="764.4" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">Split-2</text>
+<rect x="789.1" y="264.5" width="26" height="11.0" rx="2.5" fill="#94a3b8"/>
+<line x1="802.1" y1="257.2" x2="802.1" y2="271.9" stroke="#111827" stroke-width="1.3"/>
+<line x1="798.6" y1="257.2" x2="805.6" y2="257.2" stroke="#111827" stroke-width="1.3"/>
+<line x1="798.6" y1="271.9" x2="805.6" y2="271.9" stroke="#111827" stroke-width="1.3"/>
+<text x="802.1" y="252.7" font-size="8.4" font-weight="700" fill="#94a3b8" text-anchor="middle">+.0002</text>
+<text x="802.1" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">Arm 7</text>
+<text x="802.1" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">Decoup.</text>
+<rect x="826.9" y="128.0" width="26" height="147.6" rx="2.5" fill="#b45309"/>
+<line x1="839.9" y1="72.5" x2="839.9" y2="183.4" stroke="#111827" stroke-width="1.3"/>
+<line x1="836.4" y1="72.5" x2="843.4" y2="72.5" stroke="#111827" stroke-width="1.3"/>
+<line x1="836.4" y1="183.4" x2="843.4" y2="183.4" stroke="#111827" stroke-width="1.3"/>
+<text x="839.9" y="68.0" font-size="8.4" font-weight="700" fill="#b45309" text-anchor="middle">+.0024</text>
+<text x="839.9" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">FoX</text>
+<text x="839.9" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">Dekker</text>
+<rect x="864.6" y="151.1" width="26" height="124.4" rx="2.5" fill="#0d9488"/>
+<line x1="877.6" y1="119.4" x2="877.6" y2="182.8" stroke="#111827" stroke-width="1.3"/>
+<line x1="874.1" y1="119.4" x2="881.1" y2="119.4" stroke="#111827" stroke-width="1.3"/>
+<line x1="874.1" y1="182.8" x2="881.1" y2="182.8" stroke="#111827" stroke-width="1.3"/>
+<text x="877.6" y="114.9" font-size="8.4" font-weight="700" fill="#0d9488" text-anchor="middle">+.0020</text>
+<text x="877.6" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">Arm 8</text>
+<text x="877.6" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">(raw)</text>
+<rect x="902.3" y="137.7" width="26" height="137.8" rx="2.5" fill="#115e59"/>
+<line x1="915.3" y1="103.0" x2="915.3" y2="172.5" stroke="#111827" stroke-width="1.3"/>
+<line x1="911.8" y1="103.0" x2="918.8" y2="103.0" stroke="#111827" stroke-width="1.3"/>
+<line x1="911.8" y1="172.5" x2="918.8" y2="172.5" stroke="#111827" stroke-width="1.3"/>
+<text x="915.3" y="98.5" font-size="8.4" font-weight="700" fill="#115e59" text-anchor="middle">+.0023</text>
+<text x="915.3" y="320" font-size="8.7" font-weight="600" fill="#374151" text-anchor="middle">Arm 8</text>
+<text x="915.3" y="331" font-size="8.4" fill="#6b7280" text-anchor="middle">(+vm)</text>
+<text x="821.0" y="366" font-size="9.2" font-weight="600" fill="#0f766e" text-anchor="middle">Pure-NoPE hk=0: 20–23× T=8k gain (77% raw / 71% +vm)</text>
+</svg>

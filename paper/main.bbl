@@ -1,5 +1,11 @@
 \begin{thebibliography}{10}
 
+\bibitem{anonymous2026rotaryfreq}
+Anonymous.
+\newblock Rotary attention in the frequency domain: Value rotation as a
+  distance filter.
+\newblock OpenReview preprint (ICLR 2027 submission), 2026.
+
 \bibitem{dao2023flashattention2}
 Tri Dao.
 \newblock {FlashAttention-2}: Faster attention with better parallelism and work
@@ -19,6 +25,12 @@ Tri Dao and Albert Gu.
   language model.
 \newblock {\em arXiv preprint arXiv:2405.04434}, 2024.
 
+\bibitem{defossez2024moshi}
+Alexandre D{\'e}fossez, Laurent Mazar{\'e}, Manu Orsini, Am{\'e}lie Royer,
+  Patrick P{\'e}rez, Herv{\'e} J{\'e}gou, Edouard Grave, and Neil Zeghidour.
+\newblock {Moshi}: a speech-text foundation model for real-time dialogue.
+\newblock {\em arXiv preprint arXiv:2410.00037}, 2024.
+
 \bibitem{dekker1971floating}
 Theodorus~J. Dekker.
 \newblock A floating-point technique for extending the available precision.
@@ -35,6 +47,19 @@ Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
 \newblock Contextual position encoding: Learning to count what's important.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
   2024.
+
+\bibitem{gopalakrishnan2026pope}
+Anand Gopalakrishnan, R{\'o}bert Csord{\'a}s, J{\"u}rgen Schmidhuber, and
+  Michael~Curtis Mozer.
+\newblock Decoupling the ``what'' and ``where'' with polar coordinate
+  positional embeddings.
+\newblock In {\em International Conference on Machine Learning (ICML)}, 2026.
+\newblock arXiv:2509.10534.
+
+\bibitem{hong2026cdrope}
+Euijin Hong and Meng-Chun Zhang.
+\newblock Convolutional dynamic rotary positional encoding.
+\newblock {\em arXiv preprint arXiv:2612.00675}, 2026.
 
 \bibitem{katsch2024gateloop}
 Tobias Katsch.
@@ -57,6 +82,11 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
   {PagedAttention}.
 \newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
   2023.
+
+\bibitem{li2026fix}
+Runzhong Li, Renjie Liu, Qing Li, and Bo~Tang.
+\newblock {FiX}: Introducing fine-grained forget gate into softmax attention.
+\newblock In {\em International Conference on Machine Learning (ICML)}, 2026.
 
 \bibitem{lin2025fox}
 Zhixuan Lin, Evgenii Nikishin, Xu~Owen He, and Aaron Courville.
@@ -91,6 +121,12 @@ Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2024.
 
+\bibitem{pratap2020mls}
+Vineel Pratap, Qiantong Xu, Anuroop Sriram, Gabriel Synnaeve, and Ronan
+  Collobert.
+\newblock {MLS}: A large-scale multilingual dataset for speech research.
+\newblock In {\em INTERSPEECH}, 2020.
+
 \bibitem{press2022alibi}
 Ofir Press, Noah~A. Smith, and Mike Lewis.
 \newblock Train short, test long: Attention with linear biases enables input
@@ -116,6 +152,12 @@ Yutao Sun, Li~Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim,
   Vishrav Chaudhary, Xia Song, and Furu Wei.
 \newblock A length-extrapolatable transformer.
 \newblock In {\em Association for Computational Linguistics (ACL)}, 2023.
+
+\bibitem{valentinibotinhao2016voicebank}
+Cassia Valentini-Botinhao, Xin Wang, Shinji Takaki, and Junichi Yamagishi.
+\newblock Investigating {RNN}-based speech enhancement methods for noise-robust
+  text-to-speech.
+\newblock In {\em 9th ISCA Speech Synthesis Workshop (SSW 9)}, 2016.
 
 \bibitem{yang2025gateddeltanet}
 Songlin Yang, Jan Kautz, and Ali Hatamizadeh.

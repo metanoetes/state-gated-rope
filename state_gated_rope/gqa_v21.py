@@ -1391,6 +1391,29 @@ _std_gqa_rope_128_fwd_op.register_autograd(_std_rope_bwd, setup_context=_std_rop
 # ---------------------------------------------------------------------------
 
 
+def _validate_vault_mscale_args(orig_max_len: int, coeff: float, power: float) -> Tuple[int, float, float]:
+    """Validate causal `vault_mscale` arguments, rejecting booleans, non-finite values, and invalid domains."""
+    if isinstance(orig_max_len, bool) or (isinstance(orig_max_len, float) and not math.isfinite(orig_max_len)):
+        raise ValueError(f"orig_max_len must be a finite integer >= 1, got {orig_max_len!r}")
+    try:
+        orig_i = int(orig_max_len)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"orig_max_len must be a finite integer >= 1, got {orig_max_len!r}") from exc
+    if orig_i < 1:
+        raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len!r}")
+    if isinstance(coeff, bool):
+        raise ValueError(f"coeff must be a finite float >= 0, got {coeff!r}")
+    coeff_f = float(coeff)
+    if not (math.isfinite(coeff_f) and coeff_f >= 0.0):
+        raise ValueError(f"coeff must be finite and >= 0, got {coeff!r}")
+    if isinstance(power, bool):
+        raise ValueError(f"power must be a finite float > 0, got {power!r}")
+    power_f = float(power)
+    if not (math.isfinite(power_f) and power_f > 0.0):
+        raise ValueError(f"power must be finite and > 0, got {power!r}")
+    return orig_i, coeff_f, power_f
+
+
 class HelicalStateGatedGQA(nn.Module):
     """Drop-in Llama-3 / Qwen-2.5 Grouped-Query Attention (`d_head = 128`) with v2.1 Helical State-Gated RoPE."""
 
@@ -1440,6 +1463,8 @@ class HelicalStateGatedGQA(nn.Module):
         self.split_bf16 = split_bf16
         self.vault_mscale: bool = False
         self.vault_orig_max_len: int = 4096
+        self.vault_mscale_coeff: float = 0.1
+        self.vault_mscale_power: float = 2.0
 
         self.qkv_dim = 124 * n_heads + 252 * n_kv_heads  # 124*Hq + 124*Hkv + 128*Hkv (0 dead weights)
         self.u_dim = (d_gate * n_kv_heads) if clock_mode == "ema" else n_kv_heads
@@ -1550,18 +1575,27 @@ class HelicalStateGatedGQA(nn.Module):
         assert self.spiral_eta is not None
         return F.softplus(self.spiral_eta.float())
 
-    def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 4096) -> None:
-        """Toggle causal per-position YaRN logit-temperature scaling on zero-floor vault rotary Q channels (`0:124`).
+    def set_vault_mscale(
+        self,
+        enabled: bool = True,
+        orig_max_len: int = 4096,
+        coeff: float = 0.1,
+        power: float = 2.0,
+    ) -> None:
+        """Toggle causal per-position logit-temperature scaling on zero-floor vault rotary Q channels (`0:124`).
 
         Disabled (`False`) by default so training and standard inference remain bit-identical. When enabled at
         inference (`T > orig_max_len`), scales rotary Q channels `0:124` of vault KV group(s) `0 : n_vault_groups`
-        at query position `m` by `(1 + 0.1 * ln(max(1, (m + 1) / orig_max_len)))^2`, compensating `ln(T / L_orig)`
-        softmax partition dilution without penalizing early KV-cache keys or altering Dekker decay channels `124:128`.
+        at query position `m` by `(1 + coeff * ln(max(1, (m + 1) / orig_max_len)))^power` (YaRN-squared
+        `power=2.0` default matching `bpe_124m.py`; pass `power=1.0` for Llama-4 unsquared linear log scaling),
+        compensating `ln(T / L_orig)` softmax partition dilution without penalizing early KV-cache keys or
+        altering Dekker decay channels `124:128`.
         """
-        if orig_max_len < 1:
-            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        orig_i, coeff_f, power_f = _validate_vault_mscale_args(orig_max_len, coeff, power)
         self.vault_mscale = bool(enabled)
-        self.vault_orig_max_len = int(orig_max_len)
+        self.vault_orig_max_len = orig_i
+        self.vault_mscale_coeff = coeff_f
+        self.vault_mscale_power = power_f
 
     def _apply_vault_query_mscale(
         self,
@@ -1581,7 +1615,7 @@ class HelicalStateGatedGQA(nn.Module):
                 return q_128
             pos_view = torch.arange(start_pos, start_pos + T, device=q_128.device, dtype=torch.float32).view(1, 1, T, 1)
         scales = ((pos_view + 1.0) / orig).clamp(min=1.0)
-        q_temp = (1.0 + 0.1 * torch.log(scales)).pow(2)
+        q_temp = (1.0 + float(self.vault_mscale_coeff) * torch.log(scales)).pow(float(self.vault_mscale_power))
         v_heads = self.n_vault_groups * self.group_size
         q_scaled = q_128.clone()
         q_scaled[:, :v_heads, :, :124] = (q_scaled[:, :v_heads, :, :124].float() * q_temp).to(q_128.dtype)
@@ -2216,13 +2250,18 @@ class GQAScaleTransformer(nn.Module):
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
-    def set_vault_mscale(self, enabled: bool = True, orig_max_len: int = 4096) -> None:
+    def set_vault_mscale(
+        self,
+        enabled: bool = True,
+        orig_max_len: int = 4096,
+        coeff: float = 0.1,
+        power: float = 2.0,
+    ) -> None:
         """Enable or disable inference-time causal `vault_mscale` across all `HelicalStateGatedGQA` blocks."""
-        if int(orig_max_len) < 1:
-            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        orig_i, coeff_f, power_f = _validate_vault_mscale_args(orig_max_len, coeff, power)
         for blk in self.blocks:
             if isinstance(blk.attn, HelicalStateGatedGQA):
-                blk.attn.set_vault_mscale(enabled=enabled, orig_max_len=orig_max_len)
+                blk.attn.set_vault_mscale(enabled=enabled, orig_max_len=orig_i, coeff=coeff_f, power=power_f)
 
     def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 4096, beta: float = 0.1) -> None:
         """Enable or disable optional Llama-4-style causal `nope_mscale` on `standard_gqa_nope` blocks."""
