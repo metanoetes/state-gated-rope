@@ -163,3 +163,99 @@ def test_jax_multi_vault_linear_clock_bias_matches_pytorch() -> None:
     with pytest.raises(ValueError, match="n_zero_floor_groups"):
         JaxHelicalGQAConfig(d_model=512, n_heads=4, n_kv_heads=2, clock_mode="ema", n_zero_floor_groups=3)
 
+
+def test_jax_pytorch_jacobian_forward_grad_and_decode_parity() -> None:
+    """Verify opt-in Jacobian measure & 2D per-KV-group inv_freq parity across GQA 4:2, fp32/bf16, grad & decode."""
+    torch.manual_seed(707)
+    for mode in ("ema", "linear"):
+        for n_kv, dt_pt, dt_j, tol_fwd in ((2, torch.float32, jnp.float32, 2e-5), (2, torch.bfloat16, jnp.bfloat16, 2e-2)):
+            pt_attn = HelicalStateGatedGQA(
+                d_model=512,
+                n_heads=4,
+                n_kv_heads=n_kv,
+                d_gate=16,
+                clock_mode=mode,
+                enable_jacobian=True,
+                jacobian_beta=1.0,
+                jacobian_eps=1e-4,
+                jacobian_ruler_zero=True,
+            ).to(dtype=dt_pt)
+            j_cfg, j_params = pytorch_helical_gqa_to_jax_params(pt_attn)
+            assert j_cfg.enable_jacobian is True
+            assert "inv_freq" not in j_params  # Default 1D inv_freq keeps param dict clean
+
+            x_np = (np.random.default_rng(19).standard_normal((2, 16, 512)) * 0.2).astype(np.float32)
+            x_pt = torch.from_numpy(x_np).to(dtype=dt_pt).requires_grad_(True)
+            y_pt, _ = pt_attn(x_pt)
+            x_j = jnp.asarray(x_np, dtype=dt_j)
+            y_j, _ = jax_helical_gqa_forward(j_cfg, j_params, x_j)
+            assert float(np.max(np.abs(np.asarray(y_j.astype(jnp.float32)) - y_pt.detach().float().numpy()))) < tol_fwd
+
+            if dt_pt == torch.float32:
+                (y_pt.pow(2).sum()).backward()
+                _, grads_j = jax.value_and_grad(
+                    lambda p: jnp.sum(jax_helical_gqa_forward(j_cfg, p, x_j)[0] ** 2)
+                )(j_params)
+                g_pt = pt_attn.qkvu.weight.grad.detach().numpy().T
+                g_j = np.asarray(grads_j["w_qkvu"])
+                assert float(np.max(np.abs(g_pt - g_j))) < 5e-4
+
+                cache = init_jax_helical_kv_cache(j_cfg, 2, 20, dtype=jnp.float32)
+                y0, cache = jax_helical_gqa_kv_step(j_cfg, j_params, x_j[:, :8, :], cache, start_pos=0)
+                outs = [y0]
+                for t in range(8, 16):
+                    yt, cache = jax_helical_gqa_decode_step(j_cfg, j_params, x_j[:, t : t + 1, :], cache, jnp.int32(t))
+                    outs.append(yt)
+                assert float(np.max(np.abs(np.asarray(jnp.concatenate(outs, axis=1)) - np.asarray(y_j)))) < 2e-5
+
+    # Verify per-KV-group 2D inv_freq parity (forward, KV-cache decode, and frozen zero-gradient buffer)
+    pt_2d = HelicalStateGatedGQA(
+        d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema", enable_jacobian=True, jacobian_beta=1.0
+    ).float()
+    base_f = pt_2d.inv_freq.detach().clone()
+    f_2d = torch.stack([torch.roll(base_f, shifts=-2), base_f], dim=0)
+    pt_2d.set_per_group_inv_freq(f_2d)
+    j_cfg_2d, j_params_2d = pytorch_helical_gqa_to_jax_params(pt_2d)
+    assert "inv_freq" in j_params_2d and j_params_2d["inv_freq"].shape == (2, 64)
+    x_2d = (np.random.default_rng(23).standard_normal((2, 12, 512)) * 0.2).astype(np.float32)
+    y_pt2, _ = pt_2d(torch.from_numpy(x_2d))
+    x_2d_j = jnp.asarray(x_2d)
+    y_j2, _ = jax_helical_gqa_forward(j_cfg_2d, j_params_2d, x_2d_j)
+    assert float(np.max(np.abs(np.asarray(y_j2) - y_pt2.detach().numpy()))) < 2e-5
+    # Verify stop_gradient freezes params["inv_freq"] under JAX autodiff
+    _, grads_2d = jax.value_and_grad(lambda p: jnp.sum(jax_helical_gqa_forward(j_cfg_2d, p, x_2d_j)[0] ** 2))(j_params_2d)
+    assert float(np.max(np.abs(np.asarray(grads_2d["inv_freq"])))) == 0.0
+    # Verify 2D inv_freq KV-cache prefill + T=1 decode parity
+    cache_2d = init_jax_helical_kv_cache(j_cfg_2d, 2, 16, dtype=jnp.float32)
+    y2_0, cache_2d = jax_helical_gqa_kv_step(j_cfg_2d, j_params_2d, x_2d_j[:, :6, :], cache_2d, start_pos=0)
+    outs_2d = [y2_0]
+    for t in range(6, 12):
+        yt, cache_2d = jax_helical_gqa_decode_step(j_cfg_2d, j_params_2d, x_2d_j[:, t : t + 1, :], cache_2d, jnp.int32(t))
+        outs_2d.append(yt)
+    assert float(np.max(np.abs(np.asarray(jnp.concatenate(outs_2d, axis=1)) - np.asarray(y_j2)))) < 2e-5
+
+    # Verify slow-plane uniform 1D eviction at default rope_base=500_000 is exported (not swallowed by atol)
+    from examples.hf_gqa_retrofit import retrofit_qkv_weights_into_helical_gqa
+    torch.manual_seed(709)
+    pt_slow = retrofit_qkv_weights_into_helical_gqa(
+        torch.randn(4 * 128, 512) * 0.05,
+        torch.randn(2 * 128, 512) * 0.05,
+        torch.randn(2 * 128, 512) * 0.05,
+        torch.randn(512, 4 * 128) * 0.05,
+        d_gate=16,
+        rope_base=500_000.0,
+        evict_planes=[61, 63],
+    )
+    j_cfg_s, j_params_s = pytorch_helical_gqa_to_jax_params(pt_slow)
+    assert "inv_freq" in j_params_s and j_params_s["inv_freq"].shape == (64,)
+    y_pt_s, _ = pt_slow(torch.from_numpy(x_2d))
+    y_j_s, _ = jax_helical_gqa_forward(j_cfg_s, j_params_s, x_2d_j)
+    assert float(np.max(np.abs(np.asarray(y_j_s) - y_pt_s.detach().numpy()))) < 2e-5
+
+    # Validation guards in JaxHelicalGQAConfig
+    with pytest.raises(ValueError, match="jacobian_eps"):
+        JaxHelicalGQAConfig(d_model=512, n_heads=4, n_kv_heads=2, jacobian_eps=0.0)
+    with pytest.raises(ValueError, match="jacobian_beta"):
+        JaxHelicalGQAConfig(d_model=512, n_heads=4, n_kv_heads=2, jacobian_beta=-0.5)
+
+

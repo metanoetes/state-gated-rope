@@ -55,6 +55,10 @@ class JaxHelicalGQAConfig:
     split_bf16: bool = True
     scan_backend: str = "chunked_mxu"  # "chunked_mxu" | "associative"
     use_pallas_splash: bool = True
+    enable_jacobian: bool = False
+    jacobian_eps: float = 1e-4
+    jacobian_beta: float = 1.0
+    jacobian_ruler_zero: bool = True
 
     def __post_init__(self) -> None:
         if self.d_model % self.n_heads != 0 or (self.d_model // self.n_heads) != 128:
@@ -69,6 +73,10 @@ class JaxHelicalGQAConfig:
             raise ValueError(
                 f"n_zero_floor_groups must be in [0, {self.n_kv_heads}], got {self.n_zero_floor_groups}"
             )
+        if isinstance(self.jacobian_eps, bool) or not (math.isfinite(float(self.jacobian_eps)) and float(self.jacobian_eps) > 0.0):
+            raise ValueError(f"jacobian_eps must be finite and > 0, got {self.jacobian_eps!r}")
+        if isinstance(self.jacobian_beta, bool) or not (math.isfinite(float(self.jacobian_beta)) and float(self.jacobian_beta) >= 0.0):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {self.jacobian_beta!r}")
 
     @property
     def n_zero_floor(self) -> int:
@@ -281,7 +289,8 @@ def pytorch_helical_gqa_to_jax_params(pt_attn: Any) -> Tuple[JaxHelicalGQAConfig
         inferred_base = float(pt_attn.rope_base)
     else:
         inv_f = pt_attn.inv_freq.detach().float().cpu().numpy()
-        inferred_base = float((1.0 / float(inv_f[1])) ** (128.0 / 2.0))
+        inv_f0 = inv_f[0] if inv_f.ndim == 2 else inv_f
+        inferred_base = float((1.0 / float(inv_f0[1])) ** (128.0 / 2.0))
     cfg = JaxHelicalGQAConfig(
         d_model=int(pt_attn.d_model),
         n_heads=int(pt_attn.n_heads),
@@ -297,6 +306,10 @@ def pytorch_helical_gqa_to_jax_params(pt_attn: Any) -> Tuple[JaxHelicalGQAConfig
         ),
         clock_mode=str(pt_attn.clock_mode),
         split_bf16=bool(pt_attn.split_bf16),
+        enable_jacobian=bool(getattr(pt_attn, "enable_jacobian", False)),
+        jacobian_eps=float(getattr(pt_attn, "jacobian_eps", 1e-4)),
+        jacobian_beta=float(getattr(pt_attn, "jacobian_beta", 1.0)),
+        jacobian_ruler_zero=bool(getattr(pt_attn, "jacobian_ruler_zero", True)),
     )
     # PyTorch nn.Linear stores weight as (out_features, in_features); transpose to (in, out)
     w_qkvu = jnp.asarray(pt_attn.qkvu.weight.detach().float().cpu().numpy().T)
@@ -306,6 +319,12 @@ def pytorch_helical_gqa_to_jax_params(pt_attn: Any) -> Tuple[JaxHelicalGQAConfig
         p = getattr(pt_attn, name, None)
         if p is not None:
             params[name] = jnp.asarray(p.detach().float().cpu().numpy())
+    if hasattr(pt_attn, "inv_freq"):
+        pt_f = pt_attn.inv_freq.detach().float().cpu().numpy()
+        default_f = np.asarray(_inv_freq_128(cfg.rope_base), dtype=np.float32)
+        if pt_f.ndim == 2 or not np.allclose(pt_f, default_f, atol=1e-12, rtol=1e-5):
+            # Frozen non-trainable rotary-frequency buffer (wrapped in stop_gradient during forward; exclude from optimizer weight decay)
+            params["inv_freq"] = jnp.asarray(pt_f, dtype=jnp.float32)
     return cfg, params
 
 
@@ -326,6 +345,15 @@ def _get_lambdas(cfg: JaxHelicalGQAConfig, params: Dict[str, jax.Array]) -> jax.
     if cfg.clock_mode == "fox":
         return jnp.ones((cfg.n_kv_heads,), dtype=jnp.float32)
     return jax.nn.softplus(params["spiral_eta"].astype(jnp.float32))
+
+
+def _get_jacobian_betas(cfg: JaxHelicalGQAConfig) -> jax.Array:
+    if not cfg.enable_jacobian or cfg.clock_mode == "fox":
+        return jnp.zeros((cfg.n_kv_heads,), dtype=jnp.float32)
+    betas = jnp.full((cfg.n_kv_heads,), float(cfg.jacobian_beta), dtype=jnp.float32)
+    if cfg.jacobian_ruler_zero and cfg.n_kv_heads > 1:
+        betas = betas.at[-1].set(0.0)
+    return betas
 
 
 # ---------------------------------------------------------------------------
@@ -388,6 +416,7 @@ def assemble_dekker_124_4_qkv(
     clock_f32: jax.Array,
     lambdas_f32: jax.Array,
     inv_freq_f32: jax.Array,
+    key_bias_f32: Optional[jax.Array] = None,
 ) -> Tuple[jax.Array, jax.Array, jax.Array]:
     """Assemble `(Q, K, V)` as `(B, T, H, 128)` with 14-bit Dekker `124+4` tail and inverse-phase `V`."""
     B, T, _ = qkv_part.shape
@@ -404,7 +433,8 @@ def assemble_dekker_124_4_qkv(
     v_raw = qkv_part[:, :, k_end:]
 
     if rotary_on:
-        phi_64 = clock_f32.transpose(0, 2, 1)[:, :, :, None] * inv_freq_f32[None, None, None, :]  # (B, T, Hk, 64)
+        f_bth = inv_freq_f32[None, None, None, :] if inv_freq_f32.ndim == 1 else inv_freq_f32[None, None, :, :]
+        phi_64 = clock_f32.transpose(0, 2, 1)[:, :, :, None] * f_bth  # (B, T, Hk, 64)
         cos_kv = jnp.cos(phi_64)
         sin_kv = jnp.sin(phi_64)
         cos_q = jnp.repeat(cos_kv[:, :, :, :62], G, axis=2)
@@ -429,18 +459,23 @@ def assemble_dekker_124_4_qkv(
         k_rot = k_raw.reshape(B, T, Hk, 124)
         v_rot = v_raw.reshape(B, T, Hk, 128)
 
-    z = (lambdas_f32[None, :, None] * clock_f32).transpose(0, 2, 1) * Z_SCALE_128  # (B, T, Hk)
+    lam_c = (lambdas_f32[None, :, None] * clock_f32).transpose(0, 2, 1)  # (B, T, Hk)
+    zq = lam_c * Z_SCALE_128
+    zk = (lam_c + key_bias_f32.astype(jnp.float32).transpose(0, 2, 1)) * Z_SCALE_128 if key_bias_f32 is not None else zq
     if eff_split:
-        z_hi_v = z.astype(jnp.bfloat16).astype(jnp.float32)
-        z_hi = z + jax.lax.stop_gradient(z_hi_v - z)
-        z_lo = jax.lax.stop_gradient((z - z_hi_v).astype(jnp.bfloat16).astype(jnp.float32))
+        zq_hi_v = zq.astype(jnp.bfloat16).astype(jnp.float32)
+        zq_hi = zq + jax.lax.stop_gradient(zq_hi_v - zq)
+        zq_lo = jax.lax.stop_gradient((zq - zq_hi_v).astype(jnp.bfloat16).astype(jnp.float32))
+        zk_hi_v = zk.astype(jnp.bfloat16).astype(jnp.float32)
+        zk_hi = zk + jax.lax.stop_gradient(zk_hi_v - zk)
+        zk_lo = jax.lax.stop_gradient((zk - zk_hi_v).astype(jnp.bfloat16).astype(jnp.float32))
     else:
-        z_hi = z
-        z_lo = jnp.zeros_like(z)
+        zq_hi, zq_lo = zq, jnp.zeros_like(zq)
+        zk_hi, zk_lo = zk, jnp.zeros_like(zk)
 
-    s_t = jnp.full_like(z_hi, S_BF16_ANCHOR)
-    k_tail = jnp.stack([s_t, z_hi, s_t, z_lo], axis=-1).astype(dt)  # (B, T, Hk, 4)
-    q_tail_kv = jnp.stack([-z_hi, s_t, -z_lo, s_t], axis=-1).astype(dt)
+    s_t = jnp.full_like(zq_hi, S_BF16_ANCHOR)
+    k_tail = jnp.stack([s_t, zk_hi, s_t, zk_lo], axis=-1).astype(dt)  # (B, T, Hk, 4)
+    q_tail_kv = jnp.stack([-zq_hi, s_t, -zq_lo, s_t], axis=-1).astype(dt)
     q_tail = jnp.repeat(q_tail_kv, G, axis=2)  # (B, T, Hq, 4)
 
     q_128 = jnp.concatenate([q_rot, q_tail], axis=-1)
@@ -458,7 +493,8 @@ def rotate_output_forward_128(
     """Apply `R(+Phi_m)` to `(B, T, H_q, 128)` attention output and flatten to `(B, T, d_model)`."""
     B, T, Hq, _ = attn_out_bthd.shape
     G = Hq // n_kv_heads
-    phi_64 = clock_f32.transpose(0, 2, 1)[:, :, :, None] * inv_freq_f32[None, None, None, :]
+    f_bth = inv_freq_f32[None, None, None, :] if inv_freq_f32.ndim == 1 else inv_freq_f32[None, None, :, :]
+    phi_64 = clock_f32.transpose(0, 2, 1)[:, :, :, None] * f_bth
     cos_q = jnp.repeat(jnp.cos(phi_64), G, axis=2)
     sin_q = jnp.repeat(jnp.sin(phi_64), G, axis=2)
 
@@ -654,9 +690,18 @@ def jax_helical_gqa_forward(
     g, _ = compute_jax_clock(cfg, params, u_raw, prev_state=None)
     clock = jnp.cumsum(g, axis=-1)  # (B, H_kv, T) fp32
     lambdas = _get_lambdas(cfg, params)
-    inv_freq = _inv_freq_128(cfg.rope_base)
+    inv_freq = (
+        jax.lax.stop_gradient(params["inv_freq"].astype(jnp.float32))
+        if "inv_freq" in params
+        else _inv_freq_128(cfg.rope_base)
+    )
 
-    q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock, lambdas, inv_freq)
+    key_bias = (
+        _get_jacobian_betas(cfg)[None, :, None] * jnp.log(jnp.maximum(g, 0.0) + float(cfg.jacobian_eps))
+        if (cfg.enable_jacobian and cfg.clock_mode != "fox")
+        else None
+    )
+    q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock, lambdas, inv_freq, key_bias_f32=key_bias)
     attn_out = _helical_dot_product_attention(cfg, q_128, k_128, v_128, is_causal=True, mesh=mesh, is_eval=is_eval)
 
     if cfg.clock_mode != "fox":
@@ -720,10 +765,19 @@ def jax_helical_gqa_kv_step(
     prev_ema = None if (T > 1 and int(start_pos) == 0) else cache["ema"]
     g, new_ema = compute_jax_clock(cfg, params, u_raw, prev_state=prev_ema)
     clock_step = cache["clock"][:, :, None] + jnp.cumsum(g, axis=-1)
-    inv_freq = _inv_freq_128(cfg.rope_base)
+    inv_freq = (
+        jax.lax.stop_gradient(params["inv_freq"].astype(jnp.float32))
+        if "inv_freq" in params
+        else _inv_freq_128(cfg.rope_base)
+    )
     lambdas = _get_lambdas(cfg, params)
 
-    q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock_step, lambdas, inv_freq)
+    key_bias = (
+        _get_jacobian_betas(cfg)[None, :, None] * jnp.log(jnp.maximum(g, 0.0) + float(cfg.jacobian_eps))
+        if (cfg.enable_jacobian and cfg.clock_mode != "fox")
+        else None
+    )
+    q_128, k_128, v_128 = assemble_dekker_124_4_qkv(cfg, qkv_part, clock_step, lambdas, inv_freq, key_bias_f32=key_bias)
     pos_idx = int(start_pos) if (is_concrete_pos and T > 1) else jnp.asarray(start_pos, dtype=jnp.int32)
     new_k = jax.lax.dynamic_update_slice(cache["k"], k_128, (0, pos_idx, 0, 0))
     new_v = jax.lax.dynamic_update_slice(cache["v"], v_128, (0, pos_idx, 0, 0))

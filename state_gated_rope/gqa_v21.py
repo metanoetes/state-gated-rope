@@ -288,6 +288,7 @@ if HAS_TRITON:
         ROTARY: tl.constexpr,
         SPLIT_BF16: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -309,7 +310,7 @@ if HAS_TRITON:
 
         # Compute SFU trig (if ROTARY) and 14-bit Dekker helical coordinates ONCE per KV group
         if ROTARY:
-            freq = tl.load(F_ptr + offs_p).to(tl.float32)
+            freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
             phi = c[:, None] * freq[None, :]
             cos_p = tl.cos(phi)
             sin_p = tl.sin(phi)
@@ -359,6 +360,211 @@ if HAS_TRITON:
             tl.store(Q_ptr + q_out + 1, tl.where(is_content_qk, qc1, s_bf16), mask=mask)
 
     @triton.jit
+    def _gqa_qkvu_124_4_jac_fwd_kernel(
+        QKV_ptr,
+        C_ptr,
+        BKEY_ptr,
+        LAM_ptr,
+        F_ptr,
+        Q_ptr,
+        K_ptr,
+        V_ptr,
+        stride_qb,
+        stride_qt,
+        T,
+        H_KV: tl.constexpr,
+        G: tl.constexpr,
+        scale_q,
+        s_bf16,
+        z_scale,
+        ROTARY: tl.constexpr,
+        SPLIT_BF16: tl.constexpr,
+        BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
+    ):
+        """Fused 124+4 Dekker QKV assembly with key-only Jacobian measure bias `b_key = beta * log(g + eps)`."""
+        pid_bhk = tl.program_id(0)
+        pid_t = tl.program_id(1)
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
+        H_Q: tl.constexpr = H_KV * G
+
+        offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
+        offs_p = tl.arange(0, 64)
+        mask_t = offs_t < T
+        mask = mask_t[:, None]
+        is_content_qk = offs_p[None, :] < 62
+        is_hi_pair = offs_p[None, :] == 62
+
+        c_off = (b * H_KV + hk) * T + offs_t64
+        c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
+        b_key = tl.load(BKEY_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
+        lam = tl.load(LAM_ptr + hk).to(tl.float32)
+
+        if ROTARY:
+            freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
+            phi = c[:, None] * freq[None, :]
+            cos_p = tl.cos(phi)
+            sin_p = tl.sin(phi)
+        else:
+            cos_p = 1.0
+            sin_p = 0.0
+
+        zq_full = (lam * c) * z_scale
+        zk_full = (lam * c + b_key) * z_scale
+        if SPLIT_BF16:
+            zq_hi = zq_full.to(tl.bfloat16).to(tl.float32)
+            zq_lo = (zq_full - zq_hi).to(tl.bfloat16).to(tl.float32)
+            zk_hi = zk_full.to(tl.bfloat16).to(tl.float32)
+            zk_lo = (zk_full - zk_hi).to(tl.bfloat16).to(tl.float32)
+        else:
+            zq_hi = zq_full
+            zq_lo = tl.zeros_like(zq_full)
+            zk_hi = zk_full
+            zk_lo = tl.zeros_like(zk_full)
+        zq_pair = tl.where(is_hi_pair, zq_hi[:, None], zq_lo[:, None])
+        zk_pair = tl.where(is_hi_pair, zk_hi[:, None], zk_lo[:, None])
+
+        row_base = b * stride_qb + offs_t64[:, None] * stride_qt
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
+
+        k_in = row_base + (124 * H_Q + hk * 124) + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
+        k0 = tl.load(QKV_ptr + k_in, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+        k1 = tl.load(QKV_ptr + k_in + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+        kc0 = k0 * cos_p - k1 * sin_p
+        kc1 = k0 * sin_p + k1 * cos_p
+        tl.store(K_ptr + k_out, tl.where(is_content_qk, kc0, s_bf16), mask=mask)
+        tl.store(K_ptr + k_out + 1, tl.where(is_content_qk, kc1, zk_pair), mask=mask)
+
+        v_in = row_base + (124 * (H_Q + H_KV) + hk * 128) + p2
+        v0 = tl.load(QKV_ptr + v_in, mask=mask, other=0.0).to(tl.float32)
+        v1 = tl.load(QKV_ptr + v_in + 1, mask=mask, other=0.0).to(tl.float32)
+        tl.store(V_ptr + k_out, v0 * cos_p + v1 * sin_p, mask=mask)
+        tl.store(V_ptr + k_out + 1, -v0 * sin_p + v1 * cos_p, mask=mask)
+
+        for g_i in tl.static_range(G):
+            hq = hk * G + g_i
+            q_in = row_base + hq * 124 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
+            q0 = tl.load(QKV_ptr + q_in, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+            q1 = tl.load(QKV_ptr + q_in + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+            qc0 = (q0 * cos_p - q1 * sin_p) * scale_q
+            qc1 = (q0 * sin_p + q1 * cos_p) * scale_q
+            tl.store(Q_ptr + q_out, tl.where(is_content_qk, qc0, -zq_pair), mask=mask)
+            tl.store(Q_ptr + q_out + 1, tl.where(is_content_qk, qc1, s_bf16), mask=mask)
+
+    @triton.jit
+    def _gqa_qkvu_124_4_jac_bwd_kernel(
+        DQ_ptr,
+        DK_ptr,
+        DV_ptr,
+        QKV_ptr,
+        C_ptr,
+        LAM_ptr,
+        F_ptr,
+        DQKV_ptr,
+        DC_ptr,
+        DBKEY_ptr,
+        DLAM_ptr,
+        stride_qb,
+        stride_qt,
+        stride_dqb,
+        stride_dqt,
+        T,
+        H_KV: tl.constexpr,
+        G: tl.constexpr,
+        scale_q,
+        z_scale,
+        ROTARY: tl.constexpr,
+        BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
+    ):
+        pid_bhk = tl.program_id(0)
+        pid_t = tl.program_id(1)
+        b = (pid_bhk // H_KV).to(tl.int64)
+        hk = (pid_bhk % H_KV).to(tl.int64)
+        H_Q: tl.constexpr = H_KV * G
+
+        offs_t = pid_t * BLOCK_T + tl.arange(0, BLOCK_T)
+        offs_t64 = offs_t.to(tl.int64)
+        offs_p = tl.arange(0, 64)
+        mask_t = offs_t < T
+        mask = mask_t[:, None]
+        is_content_qk = offs_p[None, :] < 62
+        is_hi_pair = offs_p[None, :] == 62
+
+        c_off = (b * H_KV + hk) * T + offs_t64
+        c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
+        lam = tl.load(LAM_ptr + hk).to(tl.float32)
+        freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
+
+        if ROTARY:
+            phi = c[:, None] * freq[None, :]
+            cos_p = tl.cos(phi)
+            sin_p = tl.sin(phi)
+        else:
+            cos_p = 1.0
+            sin_p = 0.0
+
+        row_in = b * stride_qb + offs_t64[:, None] * stride_qt
+        row_dout = b * stride_dqb + offs_t64[:, None] * stride_dqt
+        p2 = (2 * offs_p[None, :]).to(tl.int64)
+
+        k_off = (124 * H_Q + hk * 124) + p2
+        k_out = ((b * H_KV + hk) * T + offs_t64[:, None]) * 128 + p2
+        k0 = tl.load(QKV_ptr + row_in + k_off, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+        k1 = tl.load(QKV_ptr + row_in + k_off + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+        dky0 = tl.load(DK_ptr + k_out, mask=mask, other=0.0).to(tl.float32)
+        dky1 = tl.load(DK_ptr + k_out + 1, mask=mask, other=0.0).to(tl.float32)
+        ky0 = k0 * cos_p - k1 * sin_p
+        ky1 = k0 * sin_p + k1 * cos_p
+        tl.store(DQKV_ptr + row_dout + k_off, dky0 * cos_p + dky1 * sin_p, mask=mask & is_content_qk)
+        tl.store(DQKV_ptr + row_dout + k_off + 1, -dky0 * sin_p + dky1 * cos_p, mask=mask & is_content_qk)
+
+        v_off = (124 * (H_Q + H_KV) + hk * 128) + p2
+        v0 = tl.load(QKV_ptr + row_in + v_off, mask=mask, other=0.0).to(tl.float32)
+        v1 = tl.load(QKV_ptr + row_in + v_off + 1, mask=mask, other=0.0).to(tl.float32)
+        dvy0 = tl.load(DV_ptr + k_out, mask=mask, other=0.0).to(tl.float32)
+        dvy1 = tl.load(DV_ptr + k_out + 1, mask=mask, other=0.0).to(tl.float32)
+        vy0 = v0 * cos_p + v1 * sin_p
+        vy1 = -v0 * sin_p + v1 * cos_p
+        tl.store(DQKV_ptr + row_dout + v_off, dvy0 * cos_p - dvy1 * sin_p, mask=mask)
+        tl.store(DQKV_ptr + row_dout + v_off + 1, dvy0 * sin_p + dvy1 * cos_p, mask=mask)
+
+        if ROTARY:
+            dphi_acc = tl.where(is_content_qk & mask, (dky1 * ky0 - dky0 * ky1) * freq[None, :], 0.0)
+            dphi_acc += tl.where(mask, -(dvy1 * vy0 - dvy0 * vy1) * freq[None, :], 0.0)
+        else:
+            dphi_acc = tl.zeros([BLOCK_T, 64], dtype=tl.float32)
+        dzk_acc = tl.where(is_hi_pair & mask, dky1, 0.0)
+        dzq_acc = tl.zeros([BLOCK_T, 64], dtype=tl.float32)
+
+        for g_i in tl.static_range(G):
+            hq = hk * G + g_i
+            q_off = hq * 124 + p2
+            q_out = ((b * H_Q + hq) * T + offs_t64[:, None]) * 128 + p2
+            q0 = tl.load(QKV_ptr + row_in + q_off, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+            q1 = tl.load(QKV_ptr + row_in + q_off + 1, mask=mask & is_content_qk, other=0.0).to(tl.float32)
+            dqy0 = tl.load(DQ_ptr + q_out, mask=mask, other=0.0).to(tl.float32)
+            dqy1 = tl.load(DQ_ptr + q_out + 1, mask=mask, other=0.0).to(tl.float32)
+            qy0 = (q0 * cos_p - q1 * sin_p) * scale_q
+            qy1 = (q0 * sin_p + q1 * cos_p) * scale_q
+            tl.store(DQKV_ptr + row_dout + q_off, (dqy0 * cos_p + dqy1 * sin_p) * scale_q, mask=mask & is_content_qk)
+            tl.store(DQKV_ptr + row_dout + q_off + 1, (-dqy0 * sin_p + dqy1 * cos_p) * scale_q, mask=mask & is_content_qk)
+            if ROTARY:
+                dphi_acc += tl.where(is_content_qk & mask, (dqy1 * qy0 - dqy0 * qy1) * freq[None, :], 0.0)
+            dzq_acc += tl.where(is_hi_pair & mask, -dqy0, 0.0)
+
+        dzk_t = tl.sum(dzk_acc, axis=1)
+        dz_tot = dzk_t + tl.sum(dzq_acc, axis=1)
+        dc_t = tl.sum(dphi_acc, axis=1) + dz_tot * (lam * z_scale)
+        tl.store(DC_ptr + c_off, dc_t, mask=mask_t)
+        tl.store(DBKEY_ptr + c_off, dzk_t * z_scale, mask=mask_t)
+        tl.atomic_add(DLAM_ptr + hk, tl.sum(dz_tot * c * z_scale, axis=0))
+
+    @triton.jit
     def _gqa_qkvu_124_4_bwd_kernel(
         DQ_ptr,
         DK_ptr,
@@ -381,6 +587,7 @@ if HAS_TRITON:
         z_scale,
         ROTARY: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -399,7 +606,7 @@ if HAS_TRITON:
         c_off = (b * H_KV + hk) * T + offs_t64
         c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
         lam = tl.load(LAM_ptr + hk).to(tl.float32)
-        freq = tl.load(F_ptr + offs_p).to(tl.float32)
+        freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
 
         if ROTARY:
             phi = c[:, None] * freq[None, :]
@@ -475,6 +682,7 @@ if HAS_TRITON:
         H_KV: tl.constexpr,
         G: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -489,7 +697,7 @@ if HAS_TRITON:
         mask = mask_t[:, None]
 
         c = tl.load(C_ptr + (b * H_KV + hk) * T + offs_t64, mask=mask_t, other=0.0).to(tl.float32)
-        freq = tl.load(F_ptr + offs_p).to(tl.float32)
+        freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
         phi = c[:, None] * freq[None, :]
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
@@ -516,6 +724,7 @@ if HAS_TRITON:
         H_KV: tl.constexpr,
         G: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        STRIDE_F_H: tl.constexpr = 0,
     ):
         pid_bhk = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -531,7 +740,7 @@ if HAS_TRITON:
 
         c_off = (b * H_KV + hk) * T + offs_t64
         c = tl.load(C_ptr + c_off, mask=mask_t, other=0.0).to(tl.float32)
-        freq = tl.load(F_ptr + offs_p).to(tl.float32)
+        freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
         phi = c[:, None] * freq[None, :]
         cos_p = tl.cos(phi)
         sin_p = tl.sin(phi)
@@ -587,6 +796,10 @@ if HAS_TRITON:
         s_bf16,
         z_scale,
         SPLIT_BF16: tl.constexpr,
+        JAC_BETA_ptr=None,
+        jac_eps=1e-4,
+        USE_JACOBIAN: tl.constexpr = False,
+        STRIDE_F_H: tl.constexpr = 0,
     ):
         """Single-pass T=1 GQA decode: EMA/linear/FoX clock + role-split floor + SFU trig + Dekker Q/K + KV-cache write."""
         b = tl.program_id(0).to(tl.int64)
@@ -650,20 +863,31 @@ if HAS_TRITON:
             sin_p = 0.0
             lam = 1.0
         else:
-            freq = tl.load(F_ptr + offs_p).to(tl.float32)
+            freq = tl.load(F_ptr + hk * STRIDE_F_H + offs_p).to(tl.float32)
             phi = c_new * freq
             cos_p = tl.cos(phi)
             sin_p = tl.sin(phi)
             eta_val = tl.load(ETA_ptr + hk).to(tl.float32)
             lam = tl.where(eta_val > 20.0, eta_val, tl.log(1.0 + tl.exp(eta_val)))
-        z_full = (lam * c_new) * z_scale
-        if SPLIT_BF16:
-            z_hi = z_full.to(tl.bfloat16).to(tl.float32)
-            z_lo = (z_full - z_hi).to(tl.bfloat16).to(tl.float32)
+        zq_full = (lam * c_new) * z_scale
+        if USE_JACOBIAN:
+            j_beta = tl.load(JAC_BETA_ptr + hk).to(tl.float32)
+            b_key = j_beta * tl.log(tl.maximum(g, 0.0) + jac_eps)
+            zk_full = (lam * c_new + b_key) * z_scale
         else:
-            z_hi = z_full
-            z_lo = 0.0
-        z_pair = tl.where(is_hi_pair, z_hi, z_lo)
+            zk_full = zq_full
+        if SPLIT_BF16:
+            zq_hi = zq_full.to(tl.bfloat16).to(tl.float32)
+            zq_lo = (zq_full - zq_hi).to(tl.bfloat16).to(tl.float32)
+            zk_hi = zk_full.to(tl.bfloat16).to(tl.float32)
+            zk_lo = (zk_full - zk_hi).to(tl.bfloat16).to(tl.float32)
+        else:
+            zq_hi = zq_full
+            zq_lo = 0.0
+            zk_hi = zk_full
+            zk_lo = 0.0
+        zq_pair = tl.where(is_hi_pair, zq_hi, zq_lo)
+        zk_pair = tl.where(is_hi_pair, zk_hi, zk_lo)
 
         # 4. Rotate K (124+4) and V (128, -phi) directly into KV cache at POS_ptr (bounds-masked against max_cache_len)
         valid_pos = (offs_p < 64) & pos_ok
@@ -675,7 +899,7 @@ if HAS_TRITON:
         k0 = tl.load(QKVU_ptr + k_in, mask=is_content_qk, other=0.0).to(tl.float32)
         k1 = tl.load(QKVU_ptr + k_in + 1, mask=is_content_qk, other=0.0).to(tl.float32)
         tl.store(KCACHE_ptr + kv_cache_off, tl.where(is_content_qk, k0 * cos_p - k1 * sin_p, s_bf16), mask=valid_pos)
-        tl.store(KCACHE_ptr + kv_cache_off + 1, tl.where(is_content_qk, k0 * sin_p + k1 * cos_p, z_pair), mask=valid_pos)
+        tl.store(KCACHE_ptr + kv_cache_off + 1, tl.where(is_content_qk, k0 * sin_p + k1 * cos_p, zk_pair), mask=valid_pos)
 
         v_in = row_in + (124 * (H_Q + H_KV) + hk * 128) + p2
         v0 = tl.load(QKVU_ptr + v_in).to(tl.float32)
@@ -692,7 +916,7 @@ if HAS_TRITON:
             q1 = tl.load(QKVU_ptr + q_in + 1, mask=is_content_qk, other=0.0).to(tl.float32)
             qc0 = (q0 * cos_p - q1 * sin_p) * scale_q
             qc1 = (q0 * sin_p + q1 * cos_p) * scale_q
-            tl.store(Q_OUT_ptr + q_out, tl.where(is_content_qk, qc0, -z_pair))
+            tl.store(Q_OUT_ptr + q_out, tl.where(is_content_qk, qc0, -zq_pair))
             tl.store(Q_OUT_ptr + q_out + 1, tl.where(is_content_qk, qc1, s_bf16))
 
     @triton.jit
@@ -873,6 +1097,24 @@ if HAS_TRITON:
 # ---------------------------------------------------------------------------
 
 
+def _reshape_inv_freq_kv(inv_freq_f32: torch.Tensor, h_kv: int) -> torch.Tensor:
+    """Reshape `inv_freq` `(64,)` or per-KV-group `(H_kv, 64)` into `(1, 1 or H_kv, 1, 64)`."""
+    if inv_freq_f32.ndim == 1 and inv_freq_f32.shape == (64,):
+        return inv_freq_f32.view(1, 1, 1, 64)
+    if inv_freq_f32.ndim == 2 and inv_freq_f32.shape == (h_kv, 64):
+        return inv_freq_f32.view(1, h_kv, 1, 64)
+    raise ValueError(f"inv_freq must have shape (64,) or ({h_kv}, 64), got {tuple(inv_freq_f32.shape)}")
+
+
+def _triton_inv_freq_stride_h(inv_freq_f32: torch.Tensor, h_kv: int) -> int:
+    """Validate `inv_freq` shape before Triton launch and return row stride `0` for `(64,)` or `stride(0)` for `(H_kv, 64)`."""
+    if inv_freq_f32.ndim == 1 and inv_freq_f32.shape == (64,):
+        return 0
+    if inv_freq_f32.ndim == 2 and inv_freq_f32.shape == (h_kv, 64):
+        return int(inv_freq_f32.stride(0))
+    raise ValueError(f"inv_freq must have shape (64,) or ({h_kv}, 64), got {tuple(inv_freq_f32.shape)}")
+
+
 def _pytorch_gqa_qkvu_124_4_ref(
     qkv_part: torch.Tensor,
     clock_f32: torch.Tensor,
@@ -891,7 +1133,7 @@ def _pytorch_gqa_qkvu_124_4_ref(
         k_c = k_raw.view(B, T, h_kv, 62, 2).permute(0, 2, 1, 3, 4)  # (B, Hkv, T, 62, 2)
         v_c = v_raw.view(B, T, h_kv, 64, 2).permute(0, 2, 1, 3, 4)  # (B, Hkv, T, 64, 2)
 
-        phi_64 = clock_f32.unsqueeze(-1) * inv_freq_f32.view(1, 1, 1, 64)  # (B, Hkv, T, 64)
+        phi_64 = clock_f32.unsqueeze(-1) * _reshape_inv_freq_kv(inv_freq_f32, h_kv)  # (B, Hkv, T, 64)
         cos_kv = torch.cos(phi_64)
         sin_kv = torch.sin(phi_64)
         cos_q = cos_kv[:, :, :, :62].repeat_interleave(g_rep, dim=1)
@@ -977,6 +1219,7 @@ def _gqa_qkvu_124_4_fwd_op(
             ROTARY=bool(rotary_enabled),
             SPLIT_BF16=split_bf16,
             BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, h_kv),
         )
         return q_out, k_out, v_out
     return _pytorch_gqa_qkvu_124_4_ref(
@@ -1052,6 +1295,7 @@ def _gqa_qkvu_124_4_bwd_op(
             z_scale=Z_SCALE_128,
             ROTARY=bool(rotary_enabled),
             BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, h_kv),
         )
         return dqkv, dc.to(clock_f32.dtype), dlam.to(lambdas_f32.dtype)
     B, T, _ = qkv_part.shape
@@ -1062,7 +1306,8 @@ def _gqa_qkvu_124_4_bwd_op(
         k_c = k_raw.view(B, T, h_kv, 62, 2).permute(0, 2, 1, 3, 4).float()
         v_c = v_raw.view(B, T, h_kv, 64, 2).permute(0, 2, 1, 3, 4).float()
 
-        phi_64 = clock_f32.unsqueeze(-1) * inv_freq_f32.view(1, 1, 1, 64)
+        f_kv = _reshape_inv_freq_kv(inv_freq_f32, h_kv)
+        phi_64 = clock_f32.unsqueeze(-1) * f_kv
         cos_kv = torch.cos(phi_64)
         sin_kv = torch.sin(phi_64)
         cos_q = cos_kv[:, :, :, :62].repeat_interleave(G, dim=1)
@@ -1091,10 +1336,11 @@ def _gqa_qkvu_124_4_bwd_op(
         dv1 = dv_rot[..., 0] * sin_kv + dv_rot[..., 1] * cos_kv
         dv_in = torch.stack([dv0, dv1], dim=-1).flatten(-2).transpose(1, 2).reshape(B, T, 128 * h_kv)
 
-        freq_62 = inv_freq_f32[:62].view(1, 1, 1, 62)
-        freq_64 = inv_freq_f32.view(1, 1, 1, 64)
-        dc_q = ((dq_rot[..., 1] * qy0 - dq_rot[..., 0] * qy1) * freq_62).sum(dim=-1).view(B, h_kv, G, T).sum(dim=2)
-        dc_k = ((dk_rot[..., 1] * ky0 - dk_rot[..., 0] * ky1) * freq_62).sum(dim=-1)
+        freq_62_kv = f_kv[..., :62]
+        freq_62_q = freq_62_kv.repeat_interleave(G, dim=1) if freq_62_kv.shape[1] == h_kv else freq_62_kv
+        freq_64 = f_kv
+        dc_q = ((dq_rot[..., 1] * qy0 - dq_rot[..., 0] * qy1) * freq_62_q).sum(dim=-1).view(B, h_kv, G, T).sum(dim=2)
+        dc_k = ((dk_rot[..., 1] * ky0 - dk_rot[..., 0] * ky1) * freq_62_kv).sum(dim=-1)
         dc_v = (-(dv_rot[..., 1] * vy0 - dv_rot[..., 0] * vy1) * freq_64).sum(dim=-1)
         dc_rot = dc_q + dc_k + dc_v
     else:
@@ -1164,6 +1410,260 @@ def _gqa_qkvu_bwd(ctx, dq, dk, dv):
 _gqa_qkvu_124_4_fwd_op.register_autograd(_gqa_qkvu_bwd, setup_context=_gqa_qkvu_setup_ctx)
 
 
+def _pytorch_gqa_qkvu_124_4_jac_ref(
+    qkv_part: torch.Tensor,
+    clock_f32: torch.Tensor,
+    key_bias_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+    h_q: int,
+    h_kv: int,
+    split_bf16: bool,
+    rotary_enabled: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    B, T, _ = qkv_part.shape
+    g_rep = h_q // h_kv
+    q_raw, k_raw, v_raw = qkv_part.split([124 * h_q, 124 * h_kv, 128 * h_kv], dim=-1)
+    if rotary_enabled:
+        q_c = q_raw.view(B, T, h_q, 62, 2).permute(0, 2, 1, 3, 4)
+        k_c = k_raw.view(B, T, h_kv, 62, 2).permute(0, 2, 1, 3, 4)
+        v_c = v_raw.view(B, T, h_kv, 64, 2).permute(0, 2, 1, 3, 4)
+
+        phi_64 = clock_f32.unsqueeze(-1) * _reshape_inv_freq_kv(inv_freq_f32, h_kv)
+        cos_kv = torch.cos(phi_64)
+        sin_kv = torch.sin(phi_64)
+        cos_q = cos_kv[:, :, :, :62].repeat_interleave(g_rep, dim=1)
+        sin_q = sin_kv[:, :, :, :62].repeat_interleave(g_rep, dim=1)
+
+        qf = q_c.float()
+        qy0 = (qf[..., 0] * cos_q - qf[..., 1] * sin_q) * Q_SCALE_124_TO_128
+        qy1 = (qf[..., 0] * sin_q + qf[..., 1] * cos_q) * Q_SCALE_124_TO_128
+        q_rot = torch.stack([qy0, qy1], dim=-1).flatten(-2).to(qkv_part.dtype)
+
+        kf = k_c.float()
+        ky0 = kf[..., 0] * cos_kv[:, :, :, :62] - kf[..., 1] * sin_kv[:, :, :, :62]
+        ky1 = kf[..., 0] * sin_kv[:, :, :, :62] + kf[..., 1] * cos_kv[:, :, :, :62]
+        k_rot = torch.stack([ky0, ky1], dim=-1).flatten(-2).to(qkv_part.dtype)
+
+        vf = v_c.float()
+        vy0 = vf[..., 0] * cos_kv + vf[..., 1] * sin_kv
+        vy1 = -vf[..., 0] * sin_kv + vf[..., 1] * cos_kv
+        v_rot = torch.stack([vy0, vy1], dim=-1).flatten(-2).to(qkv_part.dtype)
+    else:
+        q_rot = (q_raw.view(B, T, h_q, 124).transpose(1, 2).float() * Q_SCALE_124_TO_128).to(qkv_part.dtype)
+        k_rot = k_raw.view(B, T, h_kv, 124).transpose(1, 2)
+        v_rot = v_raw.view(B, T, h_kv, 128).transpose(1, 2)
+
+    lam_c = lambdas_f32.view(1, h_kv, 1) * clock_f32
+    zq = lam_c * Z_SCALE_128
+    zk = (lam_c + key_bias_f32.float()) * Z_SCALE_128
+    if split_bf16:
+        zq_hi_v = zq.to(torch.bfloat16).float()
+        zq_hi = zq + (zq_hi_v - zq).detach()
+        zq_lo = (zq - zq_hi_v).to(torch.bfloat16).float().detach()
+        zk_hi_v = zk.to(torch.bfloat16).float()
+        zk_hi = zk + (zk_hi_v - zk).detach()
+        zk_lo = (zk - zk_hi_v).to(torch.bfloat16).float().detach()
+    else:
+        zq_hi, zq_lo = zq, torch.zeros_like(zq)
+        zk_hi, zk_lo = zk, torch.zeros_like(zk)
+
+    s_t = torch.full_like(zq_hi, S_BF16_ANCHOR)
+    k_tail = torch.stack([s_t, zk_hi, s_t, zk_lo], dim=-1).to(qkv_part.dtype)
+    q_tail_kv = torch.stack([-zq_hi, s_t, -zq_lo, s_t], dim=-1).to(qkv_part.dtype)
+    q_tail = q_tail_kv.repeat_interleave(g_rep, dim=1)
+
+    return (
+        torch.cat([q_rot, q_tail], dim=-1).contiguous(),
+        torch.cat([k_rot, k_tail], dim=-1).contiguous(),
+        v_rot.clone(memory_format=torch.contiguous_format),
+    )
+
+
+@torch.library.custom_op("sgr_v21::gqa_qkvu_124_4_jac_fwd", mutates_args=())
+def _gqa_qkvu_124_4_jac_fwd_op(
+    qkv_part: torch.Tensor,
+    clock_f32: torch.Tensor,
+    key_bias_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+    h_q: int,
+    h_kv: int,
+    split_bf16: bool,
+    rotary_enabled: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    if HAS_TRITON and qkv_part.is_cuda and qkv_part.stride(-1) == 1:
+        B, T, _ = qkv_part.shape
+        G = h_q // h_kv
+        c_c = clock_f32.contiguous()
+        b_c = key_bias_f32.float().contiguous()
+        l_c = lambdas_f32.contiguous()
+        f_c = inv_freq_f32.contiguous()
+        q_out = torch.empty((B, h_q, T, 128), device=qkv_part.device, dtype=qkv_part.dtype)
+        k_out = torch.empty((B, h_kv, T, 128), device=qkv_part.device, dtype=qkv_part.dtype)
+        v_out = torch.empty((B, h_kv, T, 128), device=qkv_part.device, dtype=qkv_part.dtype)
+        BLOCK_T = 16 if T >= 16 else triton.next_power_of_2(max(1, T))
+        _gqa_qkvu_124_4_jac_fwd_kernel[(B * h_kv, triton.cdiv(T, BLOCK_T))](
+            qkv_part,
+            c_c,
+            b_c,
+            l_c,
+            f_c,
+            q_out,
+            k_out,
+            v_out,
+            qkv_part.stride(0),
+            qkv_part.stride(1),
+            T=T,
+            H_KV=h_kv,
+            G=G,
+            scale_q=Q_SCALE_124_TO_128,
+            s_bf16=S_BF16_ANCHOR,
+            z_scale=Z_SCALE_128,
+            ROTARY=bool(rotary_enabled),
+            SPLIT_BF16=split_bf16,
+            BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, h_kv),
+        )
+        return q_out, k_out, v_out
+    return _pytorch_gqa_qkvu_124_4_jac_ref(
+        qkv_part, clock_f32, key_bias_f32, lambdas_f32, inv_freq_f32, h_q, h_kv, split_bf16, rotary_enabled=rotary_enabled
+    )
+
+
+@_gqa_qkvu_124_4_jac_fwd_op.register_fake
+def _(
+    qkv_part: torch.Tensor,
+    clock_f32: torch.Tensor,
+    key_bias_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+    h_q: int,
+    h_kv: int,
+    split_bf16: bool,
+    rotary_enabled: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    B, T, _ = qkv_part.shape
+    return (
+        qkv_part.new_empty((B, h_q, T, 128)),
+        qkv_part.new_empty((B, h_kv, T, 128)),
+        qkv_part.new_empty((B, h_kv, T, 128)),
+    )
+
+
+@torch.library.custom_op("sgr_v21::gqa_qkvu_124_4_jac_bwd", mutates_args=())
+def _gqa_qkvu_124_4_jac_bwd_op(
+    dq: torch.Tensor,
+    dk: torch.Tensor,
+    dv: torch.Tensor,
+    qkv_part: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+    h_q: int,
+    h_kv: int,
+    split_bf16: bool,
+    rotary_enabled: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    if HAS_TRITON and qkv_part.is_cuda and qkv_part.stride(-1) == 1:
+        B, T, qkv_dim = qkv_part.shape
+        G = h_q // h_kv
+        dq_c = dq.contiguous()
+        dk_c = dk.contiguous()
+        dv_c = dv.contiguous()
+        c_c = clock_f32.contiguous()
+        l_c = lambdas_f32.contiguous()
+        f_c = inv_freq_f32.contiguous()
+        dqkv = torch.empty((B, T, qkv_dim), device=qkv_part.device, dtype=qkv_part.dtype)
+        dc = torch.empty_like(c_c, dtype=torch.float32)
+        dbkey = torch.empty_like(c_c, dtype=torch.float32)
+        dlam = torch.zeros_like(l_c, dtype=torch.float32)
+        BLOCK_T = 16 if T >= 16 else triton.next_power_of_2(max(1, T))
+        _gqa_qkvu_124_4_jac_bwd_kernel[(B * h_kv, triton.cdiv(T, BLOCK_T))](
+            dq_c,
+            dk_c,
+            dv_c,
+            qkv_part,
+            c_c,
+            l_c,
+            f_c,
+            dqkv,
+            dc,
+            dbkey,
+            dlam,
+            qkv_part.stride(0),
+            qkv_part.stride(1),
+            dqkv.stride(0),
+            dqkv.stride(1),
+            T=T,
+            H_KV=h_kv,
+            G=G,
+            scale_q=Q_SCALE_124_TO_128,
+            z_scale=Z_SCALE_128,
+            ROTARY=bool(rotary_enabled),
+            BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, h_kv),
+        )
+        return dqkv, dc.to(clock_f32.dtype), dbkey, dlam.to(lambdas_f32.dtype)
+    dqkv, dc, dlam = _gqa_qkvu_124_4_bwd_op(
+        dq, dk, dv, qkv_part, clock_f32, lambdas_f32, inv_freq_f32, h_q, h_kv, split_bf16, rotary_enabled
+    )
+    dbkey = (dk[:, :, :, 125].float() * Z_SCALE_128).contiguous()
+    return dqkv, dc, dbkey, dlam
+
+
+@_gqa_qkvu_124_4_jac_bwd_op.register_fake
+def _(
+    dq: torch.Tensor,
+    dk: torch.Tensor,
+    dv: torch.Tensor,
+    qkv_part: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+    h_q: int,
+    h_kv: int,
+    split_bf16: bool,
+    rotary_enabled: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    return (
+        torch.empty_like(qkv_part, memory_format=torch.contiguous_format),
+        torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
+        torch.empty_like(clock_f32, dtype=torch.float32, memory_format=torch.contiguous_format),
+        torch.empty_like(lambdas_f32, memory_format=torch.contiguous_format),
+    )
+
+
+def _gqa_qkvu_jac_setup_ctx(ctx, inputs, output):
+    qkv_part, clock_f32, _key_bias_f32, lambdas_f32, inv_freq_f32, h_q, h_kv, split_bf16, rotary_enabled = inputs
+    ctx.save_for_backward(qkv_part, clock_f32, lambdas_f32, inv_freq_f32)
+    ctx.h_q = h_q
+    ctx.h_kv = h_kv
+    ctx.split_bf16 = split_bf16
+    ctx.rotary_enabled = rotary_enabled
+
+
+def _gqa_qkvu_jac_bwd(ctx, dq, dk, dv):
+    qkv_part, clock_f32, lambdas_f32, inv_freq_f32 = ctx.saved_tensors
+    dqkv, dc, dbkey, dlam = _gqa_qkvu_124_4_jac_bwd_op(
+        dq,
+        dk,
+        dv,
+        qkv_part,
+        clock_f32,
+        lambdas_f32,
+        inv_freq_f32,
+        ctx.h_q,
+        ctx.h_kv,
+        ctx.split_bf16,
+        ctx.rotary_enabled,
+    )
+    return dqkv, dc, dbkey, dlam, None, None, None, None, None
+
+
+_gqa_qkvu_124_4_jac_fwd_op.register_autograd(_gqa_qkvu_jac_bwd, setup_context=_gqa_qkvu_jac_setup_ctx)
+
+
 def _pytorch_gqa_out_rotary_128_ref(
     attn_out: torch.Tensor,
     clock_f32: torch.Tensor,
@@ -1172,7 +1672,7 @@ def _pytorch_gqa_out_rotary_128_ref(
     B, Hq, T, _ = attn_out.shape
     Hkv = clock_f32.shape[1]
     G = Hq // Hkv
-    phi = clock_f32.unsqueeze(-1) * inv_freq_f32.view(1, 1, 1, 64)
+    phi = clock_f32.unsqueeze(-1) * _reshape_inv_freq_kv(inv_freq_f32, Hkv)
     cos_q = torch.cos(phi).repeat_interleave(G, dim=1)
     sin_q = torch.sin(phi).repeat_interleave(G, dim=1)
     xf = attn_out.view(B, Hq, T, 64, 2).float()
@@ -1197,7 +1697,8 @@ def _gqa_out_rotary_128_fwd_op(
         y_out = torch.empty((B, T, Hq * 128), device=attn_out.device, dtype=attn_out.dtype)
         BLOCK_T = 16 if T >= 16 else triton.next_power_of_2(max(1, T))
         _gqa_out_rotary_128_fwd_kernel[(B * Hkv, triton.cdiv(T, BLOCK_T))](
-            x_c, c_c, f_c, y_out, T=T, H_KV=Hkv, G=G, BLOCK_T=BLOCK_T
+            x_c, c_c, f_c, y_out, T=T, H_KV=Hkv, G=G, BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, Hkv),
         )
         return y_out
     return _pytorch_gqa_out_rotary_128_ref(attn_out, clock_f32, inv_freq_f32)
@@ -1228,13 +1729,15 @@ def _gqa_out_rotary_128_bwd_op(
         dc = torch.empty_like(c_c, dtype=torch.float32)
         BLOCK_T = 16 if T >= 16 else triton.next_power_of_2(max(1, T))
         _gqa_out_rotary_128_bwd_kernel[(B * Hkv, triton.cdiv(T, BLOCK_T))](
-            dy_c, x_c, c_c, f_c, dx, dc, T=T, H_KV=Hkv, G=G, BLOCK_T=BLOCK_T
+            dy_c, x_c, c_c, f_c, dx, dc, T=T, H_KV=Hkv, G=G, BLOCK_T=BLOCK_T,
+            STRIDE_F_H=_triton_inv_freq_stride_h(f_c, Hkv),
         )
         return dx, dc.to(clock_f32.dtype)
     B, Hq, T, _ = attn_out.shape
     Hkv = clock_f32.shape[1]
     G = Hq // Hkv
-    phi = clock_f32.unsqueeze(-1) * inv_freq_f32.view(1, 1, 1, 64)
+    f_kv = _reshape_inv_freq_kv(inv_freq_f32, Hkv)
+    phi = clock_f32.unsqueeze(-1) * f_kv
     cos_q = torch.cos(phi).repeat_interleave(G, dim=1)
     sin_q = torch.sin(phi).repeat_interleave(G, dim=1)
     xf = attn_out.view(B, Hq, T, 64, 2).float()
@@ -1244,7 +1747,8 @@ def _gqa_out_rotary_128_bwd_op(
     dx0 = dyf[..., 0] * cos_q + dyf[..., 1] * sin_q
     dx1 = -dyf[..., 0] * sin_q + dyf[..., 1] * cos_q
     dx = torch.stack([dx0, dx1], dim=-1).flatten(-2).to(attn_out.dtype).contiguous()
-    dc_q = ((dyf[..., 1] * y0 - dyf[..., 0] * y1) * inv_freq_f32.view(1, 1, 1, 64)).sum(dim=-1)
+    f_q = f_kv.repeat_interleave(G, dim=1) if f_kv.shape[1] == Hkv else f_kv
+    dc_q = ((dyf[..., 1] * y0 - dyf[..., 0] * y1) * f_q).sum(dim=-1)
     dc = dc_q.view(B, Hkv, G, T).sum(dim=2).to(clock_f32.dtype).contiguous()
     return dx, dc
 
@@ -1429,6 +1933,10 @@ class HelicalStateGatedGQA(nn.Module):
         n_zero_floor_groups: Optional[int] = None,
         clock_mode: str = "ema",
         split_bf16: bool = True,
+        enable_jacobian: bool = False,
+        jacobian_eps: float = 1e-4,
+        jacobian_beta: float = 1.0,
+        jacobian_ruler_zero: bool = True,
     ) -> None:
         super().__init__()
         if d_model % n_heads != 0:
@@ -1461,6 +1969,19 @@ class HelicalStateGatedGQA(nn.Module):
         self.n_vault_groups = 0 if clock_mode == "fox" else n_zero_floor
         self.clock_mode = clock_mode
         self.split_bf16 = split_bf16
+        self.enable_jacobian: bool = bool(enable_jacobian)
+        if isinstance(jacobian_eps, bool) or not (math.isfinite(float(jacobian_eps)) and float(jacobian_eps) > 0.0):
+            raise ValueError(f"jacobian_eps must be finite and > 0, got {jacobian_eps!r}")
+        if isinstance(jacobian_beta, bool) or not (math.isfinite(float(jacobian_beta)) and float(jacobian_beta) >= 0.0):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {jacobian_beta!r}")
+        self.jacobian_eps: float = float(jacobian_eps)
+        self.jacobian_beta: float = float(jacobian_beta)
+        self.jacobian_ruler_zero: bool = bool(jacobian_ruler_zero)
+        self.register_buffer("_jacobian_beta_buf", torch.tensor(float(jacobian_beta), dtype=torch.float32), persistent=False)
+        j_mask = torch.ones(n_kv_heads, dtype=torch.float32)
+        if self.jacobian_ruler_zero and n_kv_heads > 1:
+            j_mask[-1] = 0.0
+        self.register_buffer("_jacobian_group_mask", j_mask, persistent=False)
         self.vault_mscale: bool = False
         self.vault_orig_max_len: int = 4096
         self.vault_mscale_coeff: float = 0.1
@@ -1542,10 +2063,33 @@ class HelicalStateGatedGQA(nn.Module):
             self.register_buffer("ones_lambda", None, persistent=False)
 
     def _apply(self, *args: Any, **kwargs: Any) -> Any:
+        saved_inv_freq = None if self.inv_freq.is_meta else self.inv_freq.detach().clone()
+        saved_jac_beta = None if self._jacobian_beta_buf.is_meta else self._jacobian_beta_buf.detach().clone()
+        saved_jac_mask = None if self._jacobian_group_mask.is_meta else self._jacobian_group_mask.detach().clone()
+        saved_ones = (
+            None
+            if (self.ones_lambda is None or self.ones_lambda.is_meta)
+            else self.ones_lambda.detach().clone()
+        )
         ret = super()._apply(*args, **kwargs)
-        self.inv_freq = self.inv_freq.to(dtype=torch.float32)
+        # Preserve exact fp32 mantissa across .bfloat16()/.half() casts while still following device moves
+        if saved_inv_freq is not None and not self.inv_freq.is_meta:
+            self.inv_freq = saved_inv_freq.to(device=self.inv_freq.device, dtype=torch.float32)
+        else:
+            self.inv_freq = self.inv_freq.to(dtype=torch.float32)
+        if saved_jac_beta is not None and not self._jacobian_beta_buf.is_meta:
+            self._jacobian_beta_buf = saved_jac_beta.to(device=self._jacobian_beta_buf.device, dtype=torch.float32)
+        else:
+            self._jacobian_beta_buf = self._jacobian_beta_buf.to(dtype=torch.float32)
+        if saved_jac_mask is not None and not self._jacobian_group_mask.is_meta:
+            self._jacobian_group_mask = saved_jac_mask.to(device=self._jacobian_group_mask.device, dtype=torch.float32)
+        else:
+            self._jacobian_group_mask = self._jacobian_group_mask.to(dtype=torch.float32)
         if self.ones_lambda is not None:
-            self.ones_lambda = self.ones_lambda.to(dtype=torch.float32)
+            if saved_ones is not None and not self.ones_lambda.is_meta:
+                self.ones_lambda = saved_ones.to(device=self.ones_lambda.device, dtype=torch.float32)
+            else:
+                self.ones_lambda = self.ones_lambda.to(dtype=torch.float32)
         return ret
 
     def get_gammas(self) -> Optional[torch.Tensor]:
@@ -1574,6 +2118,86 @@ class HelicalStateGatedGQA(nn.Module):
             return self.ones_lambda.float()
         assert self.spiral_eta is not None
         return F.softplus(self.spiral_eta.float())
+
+    def set_jacobian_beta(self, beta: float) -> None:
+        """Set Jacobian dwell-measure weight `beta` in-place (zero `torch.compile` recompiles during warmup)."""
+        if isinstance(beta, bool):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {beta!r}")
+        bf = float(beta)
+        if not (math.isfinite(bf) and bf >= 0.0):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {beta!r}")
+        self.jacobian_beta = bf
+        self._jacobian_beta_buf.fill_(bf)
+
+    def set_per_group_inv_freq(self, inv_freq: torch.Tensor) -> None:
+        """Register custom uniform `(64,)` or per-KV-group `(H_kv, 64)` `fp32` rotary frequencies persistently.
+
+        Preserves custom carved frequencies across `state_dict()` save/reload and `.bfloat16()` casts.
+        """
+        if inv_freq.shape not in ((64,), (self.n_kv_heads, 64)):
+            raise ValueError(f"inv_freq must have shape (64,) or ({self.n_kv_heads}, 64), got {tuple(inv_freq.shape)}")
+        f_src = inv_freq.detach().to(dtype=torch.float32)
+        if not f_src.is_meta:
+            if not (torch.isfinite(f_src).all() and (f_src >= 0.0).all()):
+                raise ValueError("inv_freq values must be finite and >= 0")
+        target_dev = f_src.device if (self.inv_freq.is_meta and not f_src.is_meta) else self.inv_freq.device
+        f_t = f_src.to(device=target_dev, dtype=torch.float32).contiguous()
+        self.register_buffer("inv_freq", f_t, persistent=True)
+
+    def _load_from_state_dict(
+        self,
+        state_dict: dict[str, Any],
+        prefix: str,
+        local_metadata: dict[str, Any],
+        strict: bool,
+        missing_keys: list[str],
+        unexpected_keys: list[str],
+        error_msgs: list[str],
+    ) -> None:
+        inv_key = prefix + "inv_freq"
+        sd_for_super = state_dict
+        if inv_key in state_dict:
+            saved_f = state_dict[inv_key]
+            orig_inv = self.inv_freq
+            orig_persistent = "inv_freq" not in self._non_persistent_buffers_set
+            if not isinstance(saved_f, torch.Tensor):
+                error_msgs.append(f"Expected Tensor for {inv_key}, got {type(saved_f).__name__}")
+                sd_for_super = dict(state_dict)
+                if orig_persistent:
+                    sd_for_super[inv_key] = orig_inv
+                else:
+                    sd_for_super.pop(inv_key, None)
+            else:
+                try:
+                    self.set_per_group_inv_freq(saved_f)
+                except ValueError as exc:
+                    error_msgs.append(f"Invalid {inv_key} in state_dict: {exc}")
+                    self.register_buffer("inv_freq", orig_inv, persistent=orig_persistent)
+                    sd_for_super = dict(state_dict)
+                    if orig_persistent:
+                        sd_for_super[inv_key] = orig_inv
+                    else:
+                        sd_for_super.pop(inv_key, None)
+                else:
+                    # Pass the validated fp32 buffer so assign=True / bf16 checkpoints preserve fp32 precision
+                    sd_for_super = dict(state_dict)
+                    sd_for_super[inv_key] = self.inv_freq
+        super()._load_from_state_dict(
+            sd_for_super, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
+        )
+        if not self.inv_freq.is_meta:
+            self.inv_freq = self.inv_freq.to(dtype=torch.float32)
+
+    def get_jacobian_betas(self) -> torch.Tensor:
+        """Per-KV-group Jacobian strength `beta_k` (`0` on ruler group `H_kv - 1` when `jacobian_ruler_zero=True`)."""
+        if not self.enable_jacobian or self.clock_mode == "fox":
+            return torch.zeros(self.n_kv_heads, device=self.inv_freq.device, dtype=torch.float32)
+        return self._jacobian_beta_buf.float() * self._jacobian_group_mask.float()
+
+    def compute_jacobian_key_bias(self, g: torch.Tensor) -> torch.Tensor:
+        """Compute exact zero-FLOP Riemannian key measure `b_{n,k} = beta_k * log(g_{n,k} + eps)` in fp32."""
+        betas = self.get_jacobian_betas().view(1, self.n_kv_heads, 1)
+        return betas * torch.log(g.float().clamp(min=0.0) + self.jacobian_eps)
 
     def set_vault_mscale(
         self,
@@ -1669,7 +2293,84 @@ class HelicalStateGatedGQA(nn.Module):
         g = eps + (1.0 - eps) * tanh_v
         return g, last_state
 
-    def forward(self, x: torch.Tensor, return_diagnostics: bool = False) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
+    def _evict_chunked_gqa_sdpa(
+        self,
+        q_128: torch.Tensor,
+        k_128: torch.Tensor,
+        v_128: torch.Tensor,
+        g: torch.Tensor,
+        evict_gate_threshold: float,
+        evict_recent_window: int = 32,
+        evict_ruler_window: Optional[int] = None,
+        evict_sink_tokens: int = 1,
+        q_block: int = 1024,
+    ) -> Tuple[torch.Tensor, Dict[str, float]]:
+        """Physical post-hoc KV-eviction SDPA: drops past keys (`n <= m - W_recent`, `n >= sink`) where `g_{n,k} < tau`.
+
+        Executes in query blocks of `q_block` tokens so `T = 16,384` eviction audits stay low-VRAM.
+        """
+        B, Hq, T, D = q_128.shape
+        Hk = self.n_kv_heads
+        G = self.group_size
+        device = q_128.device
+        tau = float(evict_gate_threshold)
+        w_rec = max(1, int(evict_recent_window))
+        if isinstance(evict_sink_tokens, bool) or int(evict_sink_tokens) < 0:
+            raise ValueError(f"evict_sink_tokens must be a non-negative integer, got {evict_sink_tokens!r}")
+        n_sink = min(T, int(evict_sink_tokens))
+        has_ruler = bool(self.jacobian_ruler_zero and Hk > 1)
+
+        # Per-KV-group key keep flag (B, Hk, T): initial sink tokens always kept; non-ruler keys kept if g >= tau
+        keep_past = g.float() >= tau  # (B, Hk, T)
+        keep_past[:, :, :n_sink] = True
+        if has_ruler:
+            keep_past[:, -1, :] = True  # ruler handled via optional sliding window
+
+        k_idx = torch.arange(T, device=device).view(1, 1, 1, T)
+        out_chunks: List[torch.Tensor] = []
+        mem_kept_num = 0.0
+        mem_causal_den = 0.0
+        tot_kept_num = 0.0
+        tot_causal_den = 0.0
+
+        for q0 in range(0, T, q_block):
+            q1 = min(T, q0 + q_block)
+            q_idx = torch.arange(q0, q1, device=device).view(1, 1, q1 - q0, 1)
+            causal = k_idx <= q_idx  # (1, 1, Qb, T)
+            recent = k_idx > (q_idx - w_rec)  # (1, 1, Qb, T)
+            mask_hk = causal & (keep_past.unsqueeze(2) | recent)  # (B, Hk, Qb, T)
+            if has_ruler and evict_ruler_window is not None:
+                w_rul = max(1, int(evict_ruler_window))
+                rul_keep = causal & ((k_idx < n_sink) | (k_idx > (q_idx - w_rul)))
+                mask_hk = mask_hk.clone()
+                mask_hk[:, -1:, :, :] = rul_keep.expand(B, 1, q1 - q0, T)
+
+            with torch.no_grad():
+                c_cnt = float(causal.sum().item()) * B
+                tot_causal_den += c_cnt * Hk
+                tot_kept_num += float(mask_hk.sum().item())
+                n_mem = (Hk - 1) if has_ruler else Hk
+                mem_causal_den += c_cnt * n_mem
+                mem_kept_num += float(mask_hk[:, :n_mem].sum().item())
+
+            mask_hq = mask_hk.repeat_interleave(G, dim=1)
+            out_chunks.append(_gqa_sdpa(q_128[:, :, q0:q1, :], k_128, v_128, is_causal=False, attn_mask=mask_hq))
+
+        stats = {
+            "kv_kept_frac_mem": mem_kept_num / max(mem_causal_den, 1.0),
+            "kv_kept_frac_total": tot_kept_num / max(tot_causal_den, 1.0),
+        }
+        return torch.cat(out_chunks, dim=2), stats
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        return_diagnostics: bool = False,
+        evict_gate_threshold: Optional[float] = None,
+        evict_recent_window: int = 32,
+        evict_ruler_window: Optional[int] = None,
+        evict_sink_tokens: int = 1,
+    ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
         if self.split_bf16 and x.dtype == torch.float16:
             raise ValueError("Dekker 124+4 helical coordinates require bf16 or fp32 (fp16 overflows above 65,504).")
         B, T, _ = x.shape
@@ -1682,18 +2383,49 @@ class HelicalStateGatedGQA(nn.Module):
         is_rotary = self.clock_mode != "fox"
         eff_split = bool(self.split_bf16 and qkv_part.dtype == torch.bfloat16)
 
-        q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
-            qkv_part, clock, lambdas, self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
-        )
+        if self.enable_jacobian and self.clock_mode != "fox":
+            key_jac_bias = self.compute_jacobian_key_bias(g)
+            q_128, k_128, v_128 = _gqa_qkvu_124_4_jac_fwd_op(
+                qkv_part,
+                clock,
+                key_jac_bias,
+                lambdas,
+                self.inv_freq.float(),
+                self.n_heads,
+                self.n_kv_heads,
+                eff_split,
+                is_rotary,
+            )
+        else:
+            q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
+                qkv_part, clock, lambdas, self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
+            )
         if self.vault_mscale:
             q_128 = self._apply_vault_query_mscale(q_128, start_pos=0)
-        attn_out = _gqa_sdpa(q_128, k_128, v_128, is_causal=True)
+        evict_stats: Optional[Dict[str, float]] = None
+        if evict_gate_threshold is not None:
+            attn_out, evict_stats = self._evict_chunked_gqa_sdpa(
+                q_128,
+                k_128,
+                v_128,
+                g,
+                evict_gate_threshold=evict_gate_threshold,
+                evict_recent_window=evict_recent_window,
+                evict_ruler_window=evict_ruler_window,
+                evict_sink_tokens=evict_sink_tokens,
+            )
+        else:
+            attn_out = _gqa_sdpa(q_128, k_128, v_128, is_causal=True)
         if is_rotary:
             out_btd = _gqa_out_rotary_128_fwd_op(attn_out, clock, self.inv_freq.float())
         else:
             out_btd = attn_out.transpose(1, 2).contiguous().view(B, T, self.d_model)
 
-        diag = {"g": g.detach(), "clock": clock.detach(), "eps": self.get_epsilons().detach()} if return_diagnostics else None
+        diag: Optional[Dict[str, Any]] = None
+        if return_diagnostics:
+            diag = {"g": g.detach(), "clock": clock.detach(), "eps": self.get_epsilons().detach()}
+            if evict_stats is not None:
+                diag.update(evict_stats)
         return self.o_proj(out_btd), diag
 
     def forward_with_kv_cache(
@@ -1746,6 +2478,9 @@ class HelicalStateGatedGQA(nn.Module):
             eta_or_dummy_ptr = self.ones_lambda if is_fox else self.spiral_eta
             alpha_ptr = eta_or_dummy_ptr if (is_linear or is_fox) else self.alpha
             eps_ptr = self.eps_logit if (self.clock_mode == "ema" and self.eps_logit is not None) else eta_or_dummy_ptr
+            use_jac = bool(self.enable_jacobian and not is_fox)
+            jac_betas_dev = self.get_jacobian_betas().contiguous() if use_jac else eta_or_dummy_ptr
+            f_c = self.inv_freq.contiguous()
             _gqa_decode_step_124_4_kernel[(B, self.n_kv_heads)](
                 qkvu_c,
                 ema_ptr,
@@ -1755,7 +2490,7 @@ class HelicalStateGatedGQA(nn.Module):
                 alpha_ptr,
                 eps_ptr,
                 eta_or_dummy_ptr,
-                self.inv_freq,
+                f_c,
                 pos_dev,
                 q_out,
                 k_cache,
@@ -1778,6 +2513,10 @@ class HelicalStateGatedGQA(nn.Module):
                 s_bf16=S_BF16_ANCHOR,
                 z_scale=Z_SCALE_128,
                 SPLIT_BF16=eff_split,
+                JAC_BETA_ptr=jac_betas_dev,
+                jac_eps=float(self.jacobian_eps),
+                USE_JACOBIAN=use_jac,
+                STRIDE_F_H=_triton_inv_freq_stride_h(f_c, self.n_kv_heads),
             )
             if self.vault_mscale:
                 q_out = self._apply_vault_query_mscale(
@@ -1818,9 +2557,23 @@ class HelicalStateGatedGQA(nn.Module):
         cum_clock.copy_(clock_step[:, :, -1])
 
         eff_split = bool(self.split_bf16 and qkv_part.dtype == torch.bfloat16)
-        q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
-            qkv_part, clock_step, self.get_lambdas(), self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
-        )
+        if self.enable_jacobian and not is_fox:
+            key_jac_bias = self.compute_jacobian_key_bias(g)
+            q_128, k_128, v_128 = _gqa_qkvu_124_4_jac_fwd_op(
+                qkv_part,
+                clock_step,
+                key_jac_bias,
+                self.get_lambdas(),
+                self.inv_freq.float(),
+                self.n_heads,
+                self.n_kv_heads,
+                eff_split,
+                is_rotary,
+            )
+        else:
+            q_128, k_128, v_128 = _gqa_qkvu_124_4_fwd_op(
+                qkv_part, clock_step, self.get_lambdas(), self.inv_freq.float(), self.n_heads, self.n_kv_heads, eff_split, is_rotary
+            )
         if per_batch_write is not None:
             for bi, pi in enumerate(per_batch_write):
                 k_cache[bi, :, pi : pi + 1, :] = k_128[bi]
@@ -1884,8 +2637,12 @@ class StandardRoPEGQA(nn.Module):
         self.register_buffer("inv_freq", inv_freq, persistent=False)
 
     def _apply(self, *args: Any, **kwargs: Any) -> Any:
+        saved_inv_freq = None if self.inv_freq.is_meta else self.inv_freq.detach().clone()
         ret = super()._apply(*args, **kwargs)
-        self.inv_freq = self.inv_freq.to(dtype=torch.float32)
+        if saved_inv_freq is not None and not self.inv_freq.is_meta:
+            self.inv_freq = saved_inv_freq.to(device=self.inv_freq.device, dtype=torch.float32)
+        else:
+            self.inv_freq = self.inv_freq.to(dtype=torch.float32)
         return ret
 
     def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 4096, beta: float = 0.1) -> None:
@@ -2078,12 +2835,25 @@ class GQASwiGLUBlock(nn.Module):
         arm: str,
         d_gate: int,
         rope_base: float,
+        enable_jacobian: bool = False,
+        jacobian_eps: float = 1e-4,
+        jacobian_beta: float = 1.0,
+        jacobian_ruler_zero: bool = True,
     ) -> None:
         super().__init__()
         self.norm1 = GQARMSNorm(d_model)
         if arm == "helical_gqa_v21":
             self.attn: nn.Module = HelicalStateGatedGQA(
-                d_model=d_model, n_heads=n_heads, n_kv_heads=n_kv_heads, d_gate=d_gate, rope_base=rope_base, clock_mode="ema"
+                d_model=d_model,
+                n_heads=n_heads,
+                n_kv_heads=n_kv_heads,
+                d_gate=d_gate,
+                rope_base=rope_base,
+                clock_mode="ema",
+                enable_jacobian=enable_jacobian,
+                jacobian_eps=jacobian_eps,
+                jacobian_beta=jacobian_beta,
+                jacobian_ruler_zero=jacobian_ruler_zero,
             )
         elif arm == "linear_gqa_v21":
             self.attn = HelicalStateGatedGQA(
@@ -2093,6 +2863,10 @@ class GQASwiGLUBlock(nn.Module):
                 d_gate=d_gate,
                 rope_base=rope_base,
                 clock_mode="linear",
+                enable_jacobian=enable_jacobian,
+                jacobian_eps=jacobian_eps,
+                jacobian_beta=jacobian_beta,
+                jacobian_ruler_zero=jacobian_ruler_zero,
             )
         elif arm == "fox_dekker_gqa":
             self.attn = HelicalStateGatedGQA(
@@ -2113,8 +2887,26 @@ class GQASwiGLUBlock(nn.Module):
         self.gate_up = nn.Linear(d_model, 2 * d_ff, bias=False)
         self.down = nn.Linear(d_ff, d_model, bias=False)
 
-    def forward(self, x: torch.Tensor, return_diagnostics: bool = False) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
-        a_out, diag = self.attn(self.norm1(x), return_diagnostics=return_diagnostics)
+    def forward(
+        self,
+        x: torch.Tensor,
+        return_diagnostics: bool = False,
+        evict_gate_threshold: Optional[float] = None,
+        evict_recent_window: int = 32,
+        evict_ruler_window: Optional[int] = None,
+        evict_sink_tokens: int = 1,
+    ) -> Tuple[torch.Tensor, Optional[Dict[str, torch.Tensor]]]:
+        if isinstance(self.attn, HelicalStateGatedGQA) and evict_gate_threshold is not None:
+            a_out, diag = self.attn(
+                self.norm1(x),
+                return_diagnostics=return_diagnostics,
+                evict_gate_threshold=evict_gate_threshold,
+                evict_recent_window=evict_recent_window,
+                evict_ruler_window=evict_ruler_window,
+                evict_sink_tokens=evict_sink_tokens,
+            )
+        else:
+            a_out, diag = self.attn(self.norm1(x), return_diagnostics=return_diagnostics)
         x = x + a_out
         gu = self.gate_up(self.norm2(x))
         g_part, u_part = gu.chunk(2, dim=-1)
@@ -2135,6 +2927,10 @@ class GQAScaleConfig:
     d_gate: int = 32
     rope_base: float = 500_000.0
     param_match: bool = True
+    enable_jacobian: bool = False
+    jacobian_eps: float = 1e-4
+    jacobian_beta: float = 1.0
+    jacobian_ruler_zero: bool = True
 
 
 def _gqa_layer_param_deltas(cfg: GQAScaleConfig, arm: str) -> int:
@@ -2225,6 +3021,10 @@ class GQAScaleTransformer(nn.Module):
                     arm=resolve_gqa_layer_arm(arm, li, n_layers=cfg.n_layers),
                     d_gate=cfg.d_gate,
                     rope_base=cfg.rope_base,
+                    enable_jacobian=cfg.enable_jacobian,
+                    jacobian_eps=cfg.jacobian_eps,
+                    jacobian_beta=cfg.jacobian_beta,
+                    jacobian_ruler_zero=cfg.jacobian_ruler_zero,
                 )
                 for li in range(cfg.n_layers)
             ]
@@ -2263,6 +3063,18 @@ class GQAScaleTransformer(nn.Module):
             if isinstance(blk.attn, HelicalStateGatedGQA):
                 blk.attn.set_vault_mscale(enabled=enabled, orig_max_len=orig_i, coeff=coeff_f, power=power_f)
 
+    def set_jacobian_beta(self, beta: float) -> None:
+        """Set Jacobian dwell-measure weight `beta` across all `HelicalStateGatedGQA` blocks (e.g., linear warmup)."""
+        if isinstance(beta, bool):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {beta!r}")
+        bf = float(beta)
+        if not (math.isfinite(bf) and bf >= 0.0):
+            raise ValueError(f"jacobian_beta must be finite and >= 0, got {beta!r}")
+        self.cfg.jacobian_beta = bf
+        for blk in self.blocks:
+            if isinstance(blk.attn, HelicalStateGatedGQA):
+                blk.attn.set_jacobian_beta(bf)
+
     def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 4096, beta: float = 0.1) -> None:
         """Enable or disable optional Llama-4-style causal `nope_mscale` on `standard_gqa_nope` blocks."""
         if int(orig_max_len) < 1:
@@ -2276,11 +3088,22 @@ class GQAScaleTransformer(nn.Module):
         idx: torch.Tensor,
         targets: Optional[torch.Tensor] = None,
         return_diagnostics: bool = False,
+        evict_gate_threshold: Optional[float] = None,
+        evict_recent_window: int = 32,
+        evict_ruler_window: Optional[int] = None,
+        evict_sink_tokens: int = 1,
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[List[Dict[str, torch.Tensor]]]]:
         x = self.tok_emb(idx)
         diags: Optional[List[Dict[str, torch.Tensor]]] = [] if return_diagnostics else None
         for blk in self.blocks:
-            x, d = blk(x, return_diagnostics=return_diagnostics)
+            x, d = blk(
+                x,
+                return_diagnostics=return_diagnostics,
+                evict_gate_threshold=evict_gate_threshold,
+                evict_recent_window=evict_recent_window,
+                evict_ruler_window=evict_ruler_window,
+                evict_sink_tokens=evict_sink_tokens,
+            )
             if diags is not None and d is not None:
                 diags.append(d)
         x = self.final_norm(x)

@@ -6,6 +6,21 @@ Anonymous.
   distance filter.
 \newblock OpenReview preprint (ICLR 2027 submission), 2026.
 
+\bibitem{bai2025qwen3vl}
+Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng,
+  Lianghao Deng, Wei Ding, Chang Gao, Chunjiang Ge, Wenbin Ge, Zhifang Guo,
+  Qidong Huang, Jie Huang, Fei Huang, Binyuan Hui, Shutong Jiang, Zhaohai Li,
+  Mingsheng Li, Mei Li, Kaixin Li, Zicheng Lin, Junyang Lin, Xuejing Liu,
+  Jiawei Liu, Chenglong Liu, Yang Liu, Dayiheng Liu, Shixuan Liu, Dunjie Lu,
+  Ruilin Luo, Chenxu Lv, Rui Men, Lingchen Meng, Xuancheng Ren, Xingzhang Ren,
+  Sibo Song, Yuchong Sun, Jun Tang, Jianhong Tu, Jianqiang Wan, Peng Wang,
+  Pengfei Wang, Qiuyue Wang, Yuxuan Wang, Tianbao Xie, Yiheng Xu, Haiyang Xu,
+  Jin Xu, Zhibo Yang, Mingkun Yang, Jianxin Yang, An~Yang, Bowen Yu, Fei Zhang,
+  Hang Zhang, Xi~Zhang, Bo~Zheng, Humen Zhong, Jingren Zhou, Fan Zhou, Jing
+  Zhou, Yuanzhi Zhu, and Ke~Zhu.
+\newblock {Qwen3-VL} technical report.
+\newblock {\em arXiv preprint arXiv:2511.21631}, 2025.
+
 \bibitem{dao2023flashattention2}
 Tri Dao.
 \newblock {FlashAttention-2}: Faster attention with better parallelism and work
@@ -41,6 +56,12 @@ Alejandro Garc{\'i}a-Castellanos, Maurice Weiler, and Erik~J. Bekkers.
 \newblock {RoVE}: Rotary value embeddings attention for relative
   position-dependent value pathways.
 \newblock {\em arXiv preprint arXiv:2606.11275}, 2026.
+
+\bibitem{gelberg2025drope}
+Yoav Gelberg, Koshi Eguchi, Takuya Akiba, and Edoardo Cetin.
+\newblock Extending the context of pretrained {LLMs} by dropping their
+  positional embeddings.
+\newblock {\em arXiv preprint arXiv:2512.12167}, 2025.
 
 \bibitem{golovneva2024cope}
 Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
@@ -153,11 +174,31 @@ Yutao Sun, Li~Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim,
 \newblock A length-extrapolatable transformer.
 \newblock In {\em Association for Computational Linguistics (ACL)}, 2023.
 
+\bibitem{olmo2025olmo2}
+{Team OLMo}, Pete Walsh, Luca Soldaini, Dirk Groeneveld, Kyle Lo, Shane Arora,
+  Akshita Bhagia, Yuling Gu, Shengyi Huang, Matt Jordan, Nathan Lambert, Dustin
+  Schwenk, Oyvind Tafjord, Taira Anderson, David Atkinson, Faeze Brahman,
+  Christopher Clark, Pradeep Dasigi, Nouha Dziri, Allyson Ettinger, Michal
+  Guerquin, David Heineman, Hamish Ivison, Pang~Wei Koh, Jiacheng Liu, Saumya
+  Malik, William Merrill, Lester James~V. Miranda, Jacob Morrison, Tyler
+  Murray, Crystal Nam, Jake Poznanski, Valentina Pyatkin, Aman Rangapur,
+  Michael Schmitz, Sam Skjonsberg, David Wadden, Christopher Wilhelm, Michael
+  Wilson, Luke Zettlemoyer, Ali Farhadi, Noah~A. Smith, and Hannaneh
+  Hajishirzi.
+\newblock 2 {OLMo} 2 furious.
+\newblock {\em arXiv preprint arXiv:2501.00656}, 2025.
+
 \bibitem{valentinibotinhao2016voicebank}
 Cassia Valentini-Botinhao, Xin Wang, Shinji Takaki, and Junichi Yamagishi.
 \newblock Investigating {RNN}-based speech enhancement methods for noise-robust
   text-to-speech.
 \newblock In {\em 9th ISCA Speech Synthesis Workshop (SSW 9)}, 2016.
+
+\bibitem{xiao2024streamingllm}
+Guangxuan Xiao, Yuandong Tian, Beidi Chen, Song Han, and Mike Lewis.
+\newblock Efficient streaming language models with attention sinks.
+\newblock In {\em International Conference on Learning Representations (ICLR)},
+  2024.
 
 \bibitem{yang2025gateddeltanet}
 Songlin Yang, Jan Kautz, and Ali Hatamizadeh.

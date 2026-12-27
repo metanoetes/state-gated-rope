@@ -9,7 +9,7 @@ Ready-to-paste plain-text fields for **Prime Intellect Fast Compute Grants** and
 
 ## 2. Repository & Preprint Links
 - **GitHub Repository (MIT License):** `https://github.com/metanoetes/state-gated-rope`
-- **Compiled Preprint PDF (v0.5.0 Release):** `https://github.com/metanoetes/state-gated-rope/releases/download/v0.5.0/state_gated_rope.pdf`
+- **Compiled Preprint PDF (v0.6.0 Release):** `https://github.com/metanoetes/state-gated-rope/releases/download/v0.6.0/state_gated_rope.pdf`
 - **Full Manuscript & Figures:** `https://github.com/metanoetes/state-gated-rope/blob/main/PAPER.md` (`paper/main.tex`)
 - **Author Site:** `https://peterwei.org/state-gated-rope`
 
@@ -18,7 +18,7 @@ Ready-to-paste plain-text fields for **Prime Intellect Fast Compute Grants** and
 ## 3. Short Abstract / Elevator Pitch (≤150 words)
 
 ```text
-Rotary Position Embeddings advance phase by token index and leave Values unrotated, degrading past training length and blocking cancellation of overwritten states. Helical State Gated RoPE drives phase from causal EMA or split depth clocks, rotates Values relatively, and embeds Dekker bf16 helical damping inside unmodified FlashAttention with immutable streaming KV caches. Across 81 synthetic models, 23 matched 124M FineWeb runs, a 127M mixed prose plus code GQA pilot, and 8 matched 125M Mimi speech codec LMs (17B tokens total), it beats RoPE across 3 text seeds, outperforms global RoPE NoPE and causal CD RoPE, holds flat perplexity across 64 disjoint 16k documents vs Static YaRN and RoPE NoPE, leads streaming 16k recall (56% to 78% vs 7% FoX, 10% RoPE), and freezes 98% of speech noise ticks at 94% to 98% untrained 1.2B GQA speed.
+Rotary Position Embeddings advance phase by token index and leave Values unrotated, degrading past training length and blocking cancellation of overwritten states. Helical State Gated RoPE drives phase from causal EMA or split depth clocks, rotates Values relatively, and embeds Dekker bf16 helical damping inside unmodified FlashAttention with immutable streaming KV caches. Across 81 synthetic models, 23 matched 124M FineWeb runs, a 127M mixed prose plus code GQA pilot, and 9 matched 125M Mimi speech LMs (18B tokens total), it beats RoPE across 3 text seeds, outperforms global RoPE NoPE and causal CD RoPE, holds flat perplexity across 64 disjoint 16k documents vs Static YaRN, leads streaming 16k recall (56% to 78% vs 7% FoX, 10% RoPE), freezes 98% of speech noise ticks, and hits 94% to 98% untrained 1.2B GQA speed. OLMo 2 1B surgery confirms from scratch pretraining is necessary.
 ```
 
 ---
@@ -26,16 +26,16 @@ Rotary Position Embeddings advance phase by token index and leave Values unrotat
 ## 4. Preliminary Results & Technical Readiness (≤250 words)
 
 ```text
-All PyTorch, Triton, and JAX Pallas SplashAttention kernels, tests, preregistrations, and 350M/1.2B DDP and TPU FSDP runners are open under MIT.
+PyTorch, Triton, and JAX Pallas SplashAttention kernels, tests, preregistrations, and 350M/1.2B DDP and TPU FSDP runners are open under MIT.
 
-1. Text Pretraining & Mixed Code Pilot (13B tokens, matched params):
-Across 23 H100 124M FineWeb runs, 3 seed wins beat RoPE (3.49 nats): full EMA and role split hit 3.45 (p<0.01 and p<0.002; WikiText 59 vs 62; LAMBADA 143 vs 165), beating global RoPE NoPE, FoX, and fixed helix. On a 127M GQA 85% prose plus 15% Python pilot, locked split depth GQA resolves prose only code variance and beats RoPE everywhere (3.37 vs 3.41 combined, 3.15 vs 3.25 deep indent, 80%/91% frozen 16k prose).
+1. Text, Code & Retrofit Boundary (13.5B tokens, matched params):
+Across 23 H100 124M FineWeb runs, 3 seed wins beat RoPE (3.49): EMA and role split hit 3.45 (p<0.01, p<0.002; WikiText 59 vs 62; LAMBADA 143 vs 165), beating RoPE NoPE, FoX, and fixed helix. On 127M GQA 85/15 prose Python, locked split depth beats RoPE everywhere (3.37 vs 3.41, 3.15 vs 3.25 indent, 80%/91% frozen 16k prose; opt in Jacobian hits 3.370, 16.5% LAMBADA). OLMo 2 1B surgery hits RoPE lock in, proving from scratch pretraining necessary.
 
 2. Zero Shot 16x Extrapolation & Streaming Recall:
-Across 64 disjoint 16k docs, unprobed Q4 NLL holds flat (3.44 to 3.55 with causal vault scaling), beating RoPE (6.42), RoPE NoPE (6.33), Dynamic YaRN (4.85), and Static YaRN (3.74). Nonstreaming Static YaRN leads simple recall (95% to 98%); helical clocks lead streaming caches (56% to 78% untouched vs 7% FoX, 10% RoPE).
+Across 64 disjoint 16k docs, unprobed Q4 NLL holds flat (3.44 to 3.55), beating RoPE (6.42), RoPE NoPE (6.33), Dynamic YaRN (4.85), and Static YaRN (3.74). Nonstreaming Static YaRN leads simple recall (95% to 98%); helical clocks lead streaming caches (56% to 78% untouched vs 7% FoX, 10% RoPE).
 
-3. Cross Modality Mimi Speech (8 arms, 4B tokens) & 1.2B Bench:
-Split depth audio beats RoPE (3.74 vs 3.77 ID; 3.76 vs 4.20 16k), causal CD RoPE, and FoX, freezing 98% of noise ticks (1.01x vs 4.60x FoX). Untrained 1.2B GQA hits 94% to 98% training, 97% to 98% decode, and 0.019 nat 64k precision.
+3. Mimi Speech (9 arms, 4.5B tokens) & 1.2B Bench:
+Split depth audio beats RoPE (3.74 vs 3.77 ID; 3.76 vs 4.20 16k), CD RoPE, and FoX, freezing 98% of noise ticks (1.01x vs 4.60x FoX). Untrained 1.2B GQA hits 94% to 98% training, 97% to 98% decode, and 0.019 nat 64k precision.
 ```
 
 ---

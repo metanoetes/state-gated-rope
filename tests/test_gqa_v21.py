@@ -519,6 +519,232 @@ def test_irope_3to1_gqa_param_parity_and_kv_cache_equivalence() -> None:
         assert torch.isfinite(out_2d).all()
 
 
+def test_gqa_v21_jacobian_measure_exactness_decode_and_bounded_eviction() -> None:
+    """Verify opt-in zero-FLOP Jacobian measure `+beta * log(g + eps)` inside 124+4 Dekker channels:
+    1. `beta=0` is bit-identical to `enable_jacobian=False`.
+    2. Exact logit identity `q·k / sqrt(128) == content - lam*(C_m - C_n) + beta*log(g_n + eps)` in fp32 & bf16.
+    3. Ruler group `hk = H_kv - 1` stays `beta = 0` when `jacobian_ruler_zero=True`.
+    4. Exact autograd gradient parity + `T=1` KV-cache decode parity.
+    5. Bounded-error physical KV eviction (`evict_gate_threshold=0.05`) shifts outputs minimally on repeated filler.
+    """
+    torch.manual_seed(606)
+    cfg_base = GQAScaleConfig(
+        vocab_size=128, d_model=512, n_heads=4, n_kv_heads=4, n_layers=3, base_d_ff=512, d_gate=16, param_match=True
+    )
+    cfg_jac = GQAScaleConfig(
+        vocab_size=128,
+        d_model=512,
+        n_heads=4,
+        n_kv_heads=4,
+        n_layers=3,
+        base_d_ff=512,
+        d_gate=16,
+        param_match=True,
+        enable_jacobian=True,
+        jacobian_eps=1e-4,
+        jacobian_beta=1.0,
+        jacobian_ruler_zero=True,
+    )
+    m_base = GQAScaleTransformer(cfg_base, arm="split_ema2_linear_gqa").eval()
+    m_jac = GQAScaleTransformer(cfg_jac, arm="split_ema2_linear_gqa").eval()
+    m_jac.load_state_dict(m_base.state_dict(), strict=True)
+    assert m_base.count_parameters() == m_jac.count_parameters()  # 0 extra parameters!
+
+    seq = torch.randint(5, 100, (2, 24))
+    # 1. beta = 0 matches enable_jacobian = False identically
+    m_jac.set_jacobian_beta(0.0)
+    with torch.no_grad():
+        lg_base, _, _ = m_base(seq, targets=seq)
+        lg_b0, _, _ = m_jac(seq, targets=seq)
+    assert (lg_base - lg_b0).abs().max().item() < 1e-6
+
+    # 2. Ruler group beta == 0, memory groups beta == 1.0
+    m_jac.set_jacobian_beta(1.0)
+    for blk in m_jac.blocks:
+        betas = blk.attn.get_jacobian_betas()
+        assert torch.allclose(betas, torch.tensor([1.0, 1.0, 1.0, 0.0]))
+
+    # 3. Exact logit identity in fp32 & bf16 + analytical vs. reference autograd gradient parity
+    from state_gated_rope.gqa_v21 import (
+        _gqa_qkvu_124_4_jac_fwd_op,
+        _pytorch_gqa_qkvu_124_4_jac_ref,
+    )
+    for dt_chk, tol_l in ((torch.float32, 1e-5), (torch.bfloat16, 5e-3)):
+        attn_chk = HelicalStateGatedGQA(
+            d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema",
+            enable_jacobian=True, jacobian_beta=1.0, jacobian_eps=1e-4, jacobian_ruler_zero=True,
+        ).to(dtype=dt_chk).eval()
+        x_chk = (torch.randn(1, 12, 512) * 0.3).to(dtype=dt_chk)
+        with torch.no_grad():
+            qkvu = attn_chk.qkvu(x_chk)
+            qkv_p, u_r = qkvu.split([attn_chk.qkv_dim, attn_chk.u_dim], dim=-1)
+            g_c, _ = attn_chk._compute_clock(u_r)
+            clk_c = torch.cumsum(g_c, dim=-1)
+            lams = attn_chk.get_lambdas()
+            b_key = attn_chk.compute_jacobian_key_bias(g_c)
+            eff_sp = bool(attn_chk.split_bf16 and dt_chk == torch.bfloat16)
+            q_128, k_128, _ = _gqa_qkvu_124_4_jac_fwd_op(
+                qkv_p, clk_c, b_key, lams, attn_chk.inv_freq.float(), 4, 2, eff_sp, True
+            )
+            # Exact logit identity: (q·k)/sqrt(128) == (q[:124]·k[:124])/sqrt(128) - lam*(C_m - C_n) + beta*log(g_n + eps)
+            for hk in range(2):
+                hq = hk * 2
+                got = (q_128[0, hq].float() @ k_128[0, hk].float().T) / (128.0 ** 0.5)
+                content = (q_128[0, hq, :, :124].float() @ k_128[0, hk, :, :124].float().T) / (128.0 ** 0.5)
+                expected = content - lams[hk] * (clk_c[0, hk, :, None] - clk_c[0, hk, None, :]) + b_key[0, hk, None, :]
+                assert (got - expected).abs().max().item() < tol_l
+
+    # Analytical custom-op backward vs pure PyTorch autograd reference parity
+    torch.manual_seed(607)
+    attn_op = HelicalStateGatedGQA(
+        d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema",
+        enable_jacobian=True, jacobian_beta=1.0, jacobian_eps=1e-4, jacobian_ruler_zero=True,
+    ).float()
+    x_g = (torch.randn(2, 10, 512) * 0.2).requires_grad_(True)
+    qkvu_1 = attn_op.qkvu(x_g)
+    qkv_1, u_1 = qkvu_1.split([attn_op.qkv_dim, attn_op.u_dim], dim=-1)
+    g_1, _ = attn_op._compute_clock(u_1)
+    clk_1 = torch.cumsum(g_1, dim=-1)
+    q1, k1, v1 = _gqa_qkvu_124_4_jac_fwd_op(
+        qkv_1, clk_1, attn_op.compute_jacobian_key_bias(g_1), attn_op.get_lambdas(), attn_op.inv_freq.float(), 4, 2, False, True
+    )
+    loss_op = (q1.pow(2).sum() + k1.pow(2).sum() + v1.pow(2).sum())
+    grads_op = torch.autograd.grad(loss_op, [attn_op.qkvu.weight, attn_op.spiral_eta, attn_op.gamma_logit])
+
+    qkvu_2 = attn_op.qkvu(x_g)
+    qkv_2, u_2 = qkvu_2.split([attn_op.qkv_dim, attn_op.u_dim], dim=-1)
+    g_2, _ = attn_op._compute_clock(u_2)
+    clk_2 = torch.cumsum(g_2, dim=-1)
+    q2, k2, v2 = _pytorch_gqa_qkvu_124_4_jac_ref(
+        qkv_2, clk_2, attn_op.compute_jacobian_key_bias(g_2), attn_op.get_lambdas(), attn_op.inv_freq.float(), 4, 2, False, True
+    )
+    loss_ref = (q2.pow(2).sum() + k2.pow(2).sum() + v2.pow(2).sum())
+    grads_ref = torch.autograd.grad(loss_ref, [attn_op.qkvu.weight, attn_op.spiral_eta, attn_op.gamma_logit])
+    for go, gr in zip(grads_op, grads_ref):
+        assert (go - gr).abs().max().item() < 1e-5
+
+    # Full-model finite & non-zero gradients
+    m_jac.train()
+    lg_j, loss_j, _ = m_jac(seq, targets=seq)
+    loss_j.backward()
+    for p in m_jac.parameters():
+        if p.grad is not None:
+            assert torch.isfinite(p.grad).all()
+    m_jac.eval()
+
+    # 4. KV-cache prefill + T=1 decode matches full forward tightly
+    with torch.no_grad():
+        lg_full, _, _ = m_jac(seq, targets=seq)
+        cache = m_jac.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+        p_out = m_jac.forward_with_kv_cache(seq[:, :10], cache, return_all_logits=True)
+        steps = [p_out] + [m_jac.forward_with_kv_cache(seq[:, t : t + 1], cache) for t in range(10, 24)]
+        assert (lg_full - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+
+    # 5. Physical KV eviction on repeated-token sequence + configurable evict_sink_tokens=4
+    attn_ema = HelicalStateGatedGQA(
+        d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema",
+        enable_jacobian=True, jacobian_beta=1.0, jacobian_eps=1e-4, jacobian_ruler_zero=True,
+    ).eval()
+    x_rep = torch.randn(1, 1, 512) * 0.5
+    x_seq = x_rep.repeat(1, 64, 1)
+    x_seq[:, :4, :] = torch.randn(1, 4, 512) * 0.5
+    with torch.no_grad():
+        y_dense, _ = attn_ema(x_seq, return_diagnostics=True)
+        y_evict, d_evict = attn_ema(
+            x_seq, return_diagnostics=True, evict_gate_threshold=0.05, evict_recent_window=4, evict_ruler_window=None, evict_sink_tokens=4
+        )
+        attn_ema.set_jacobian_beta(0.0)
+        y_naive_dense, _ = attn_ema(x_seq, return_diagnostics=False)
+        y_naive_evict, _ = attn_ema(
+            x_seq, return_diagnostics=False, evict_gate_threshold=0.05, evict_recent_window=4, evict_ruler_window=None, evict_sink_tokens=4
+        )
+    assert d_evict is not None
+    assert d_evict["kv_kept_frac_mem"] < 0.35, f"Expected heavy memory eviction on repeats, got {d_evict['kv_kept_frac_mem']}"
+    evict_shift = (y_dense[:, -1] - y_evict[:, -1]).abs().max().item()
+    naive_shift = (y_naive_dense[:, -1] - y_naive_evict[:, -1]).abs().max().item()
+    assert evict_shift < 0.02, f"Jacobian bounded-error eviction shifted output too much: {evict_shift}"
+    assert evict_shift < 0.2 * naive_shift, f"Expected Jacobian eviction ({evict_shift}) << Naive ({naive_shift})"
+
+    # 6. Validation guards on invalid jacobian_eps / jacobian_beta (including non-helical transformer arms)
+    for bad_eps in (0.0, -1e-4, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError, match="jacobian_eps"):
+            HelicalStateGatedGQA(d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, jacobian_eps=bad_eps)  # type: ignore[arg-type]
+    for bad_beta in (-1.0, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError, match="jacobian_beta"):
+            HelicalStateGatedGQA(d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, jacobian_beta=bad_beta)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="jacobian_beta"):
+            m_jac.set_jacobian_beta(bad_beta)  # type: ignore[arg-type]
+    m_rope = GQAScaleTransformer(cfg_base, arm="standard_gqa_rope")
+    with pytest.raises(ValueError, match="jacobian_beta"):
+        m_rope.set_jacobian_beta(-5.0)
+    assert m_rope.cfg.jacobian_beta == 1.0
+
+    # 7. 2D per-KV-group inv_freq analytical custom-op backward parity (both standard & Jacobian QKV + output rotary)
+    from state_gated_rope.gqa_v21 import (
+        _gqa_out_rotary_128_fwd_op,
+        _gqa_qkvu_124_4_fwd_op,
+        _pytorch_gqa_out_rotary_128_ref,
+        _pytorch_gqa_qkvu_124_4_ref,
+    )
+    torch.manual_seed(608)
+    attn_2d = HelicalStateGatedGQA(
+        d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema",
+        enable_jacobian=True, jacobian_beta=1.0, jacobian_eps=1e-4, jacobian_ruler_zero=True,
+    ).float()
+    base_f = attn_2d.inv_freq.detach().clone()
+    f_2d = torch.stack([torch.roll(base_f, shifts=-3), torch.roll(base_f, shifts=5)], dim=0)
+    attn_2d.set_per_group_inv_freq(f_2d)
+    x_2d = (torch.randn(2, 10, 512) * 0.2).requires_grad_(True)
+    for use_jac_op in (False, True):
+        qkvu_a = attn_2d.qkvu(x_2d)
+        qkv_a, u_a = qkvu_a.split([attn_2d.qkv_dim, attn_2d.u_dim], dim=-1)
+        g_a, _ = attn_2d._compute_clock(u_a)
+        clk_a = torch.cumsum(g_a, dim=-1)
+        if use_jac_op:
+            qa, ka, va = _gqa_qkvu_124_4_jac_fwd_op(
+                qkv_a, clk_a, attn_2d.compute_jacobian_key_bias(g_a), attn_2d.get_lambdas(), f_2d, 4, 2, False, True
+            )
+        else:
+            qa, ka, va = _gqa_qkvu_124_4_fwd_op(qkv_a, clk_a, attn_2d.get_lambdas(), f_2d, 4, 2, False, True)
+        oa = _gqa_out_rotary_128_fwd_op(qa, clk_a, f_2d)
+        grads_a = torch.autograd.grad(
+            oa.pow(2).sum() + ka.pow(2).sum() + va.pow(2).sum(),
+            [attn_2d.qkvu.weight, attn_2d.spiral_eta, attn_2d.gamma_logit],
+        )
+        qkvu_b = attn_2d.qkvu(x_2d)
+        qkv_b, u_b = qkvu_b.split([attn_2d.qkv_dim, attn_2d.u_dim], dim=-1)
+        g_b, _ = attn_2d._compute_clock(u_b)
+        clk_b = torch.cumsum(g_b, dim=-1)
+        if use_jac_op:
+            qb, kb, vb = _pytorch_gqa_qkvu_124_4_jac_ref(
+                qkv_b, clk_b, attn_2d.compute_jacobian_key_bias(g_b), attn_2d.get_lambdas(), f_2d, 4, 2, False, True
+            )
+        else:
+            qb, kb, vb = _pytorch_gqa_qkvu_124_4_ref(qkv_b, clk_b, attn_2d.get_lambdas(), f_2d, 4, 2, False, True)
+        ob = _pytorch_gqa_out_rotary_128_ref(qb, clk_b, f_2d)
+        grads_b = torch.autograd.grad(
+            ob.pow(2).sum() + kb.pow(2).sum() + vb.pow(2).sum(),
+            [attn_2d.qkvu.weight, attn_2d.spiral_eta, attn_2d.gamma_logit],
+        )
+        for ga, gb in zip(grads_a, grads_b):
+            assert (ga - gb).abs().max().item() < 1e-5
+
+    # 8. evict_sink_tokens=0 genuinely disables sinks (fewer kept KV than sink=1) + negative/bool guards
+    attn_sink = HelicalStateGatedGQA(
+        d_model=512, n_heads=4, n_kv_heads=2, d_gate=16, clock_mode="ema",
+        enable_jacobian=True, jacobian_beta=1.0, jacobian_eps=1e-4, jacobian_ruler_zero=True,
+    ).eval()
+    with torch.no_grad():
+        _, d_s0 = attn_sink(x_seq, return_diagnostics=True, evict_gate_threshold=0.99, evict_recent_window=1, evict_sink_tokens=0)
+        _, d_s1 = attn_sink(x_seq, return_diagnostics=True, evict_gate_threshold=0.99, evict_recent_window=1, evict_sink_tokens=1)
+    assert d_s0 is not None and d_s1 is not None
+    assert d_s0["kv_kept_frac_mem"] < d_s1["kv_kept_frac_mem"]
+    for bad_sink in (-1, True):
+        with pytest.raises(ValueError, match="evict_sink_tokens"):
+            attn_sink(x_seq, evict_gate_threshold=0.05, evict_sink_tokens=bad_sink)  # type: ignore[arg-type]
+
+
+
 
 
 
