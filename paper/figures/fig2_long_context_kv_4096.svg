@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">
-<text x="65" y="28" font-size="14.5" font-weight="700" fill="#111827">Zero-Shot Real-Prose Long-Context KV-Overwrite &amp; Untouched Retention (Trained Strictly at T = 1024)</text>
+<text x="65" y="28" font-size="14.0" font-weight="700" fill="#111827">Length-Generalizing Prose KV-Overwrite &amp; Untouched Retention (400-Step T ≤ 1024 Probe → 4× Eval)</text>
 <rect x="65" y="52" width="825" height="255" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>
 <line x1="65" y1="307.0" x2="890" y2="307.0" stroke="#e5e7eb" stroke-width="1"/>
 <text x="57" y="311.0" font-size="11" fill="#4b5563" text-anchor="end">0%</text>

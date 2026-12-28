@@ -60,6 +60,131 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def build_fig0_architecture_schematic(out_path: Path) -> None:
+    """Publication-grade 2-panel schematic: (A) FlashAttention-native operator dataflow, (B) Proposition-2 role-split."""
+    W, H = 960, 390
+    svg: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+        'style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">',
+        "<defs>",
+        '  <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">',
+        '    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#334155"/>',
+        "  </marker>",
+        '  <marker id="arrTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">',
+        '    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0f766e"/>',
+        "  </marker>",
+        '  <marker id="arrRust" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">',
+        '    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#b45309"/>',
+        "  </marker>",
+        "</defs>",
+    ]
+
+    # Outer panel framing
+    svg.append('<rect x="10" y="10" width="568" height="370" rx="8" fill="#fafbfc" stroke="#d1d5db" stroke-width="1"/>')
+    svg.append('<rect x="590" y="10" width="360" height="370" rx="8" fill="#fafbfc" stroke="#d1d5db" stroke-width="1"/>')
+
+    # ---------------- PANEL A: Operator Dataflow ----------------
+    svg.append('<text x="26" y="34" font-size="13.5" font-weight="700" fill="#0f172a">A. Helical State-Gated RoPE in Unmodified FlashAttention-3</text>')
+    svg.append('<text x="26" y="50" font-size="10.2" fill="#475569">Single-pass Triton pre/post ops around stock is_causal=True SDPA (immutable write-once KV cache)</text>')
+
+    # Box 1: Input x_t
+    svg.append('<rect x="26" y="152" width="72" height="58" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>')
+    svg.append('<text x="62" y="177" font-size="11.5" font-weight="700" fill="#0f172a" text-anchor="middle">Input x<tspan dy="3" font-size="8.2">t</tspan></text>')
+    svg.append('<text x="62" y="195" font-size="9.5" fill="#475569" text-anchor="middle">(B, T, d)</text>')
+
+    # Top branch: Causal Semantic Clock
+    svg.append('<rect x="128" y="68" width="176" height="82" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.6"/>')
+    svg.append('<text x="216" y="86" font-size="11" font-weight="700" fill="#0f766e" text-anchor="middle">Causal Semantic Clock</text>')
+    svg.append('<text x="216" y="103" font-size="9.6" fill="#115e59" text-anchor="middle">L0–L1: EMA cosine novelty g<tspan dy="2.5" font-size="7.4">t</tspan></text>')
+    svg.append('<text x="216" y="119" font-size="9.6" fill="#115e59" text-anchor="middle">L2+: O(1) linear / role-split g<tspan dy="2.5" font-size="7.4">t</tspan></text>')
+    svg.append('<text x="216" y="138" font-size="10.2" font-weight="700" fill="#0f172a" text-anchor="middle">C<tspan dy="2.5" font-size="7.6">m,h</tspan><tspan dy="-2.5"> = Σ</tspan><tspan dy="2.5" font-size="7.6">t≤m</tspan><tspan dy="-2.5"> g</tspan><tspan dy="2.5" font-size="7.6">t,h</tspan><tspan dy="-2.5">  (fp32)</tspan></text>')
+
+    # Bottom branch: Compact QKV Linear
+    svg.append('<rect x="128" y="218" width="176" height="64" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>')
+    svg.append('<text x="216" y="239" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">Compact QKV Projection</text>')
+    svg.append('<text x="216" y="255" font-size="9.5" fill="#475569" text-anchor="middle">Q[0:D−4], K[0:D−4], V[0:D]</text>')
+    svg.append('<text x="216" y="270" font-size="9.2" fill="#64748b" text-anchor="middle">Zero dead weights; fused W<tspan dy="2.5" font-size="7.2">qkvu</tspan></text>')
+
+    # Arrows x_t -> Clock & QKV
+    svg.append('<path d="M 98 168 L 114 168 L 114 109 L 125 109" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrTeal)"/>')
+    svg.append('<path d="M 98 194 L 114 194 L 114 250 L 125 250" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>')
+
+    # Middle-right box: Fused Triton Packing
+    svg.append('<rect x="334" y="124" width="224" height="128" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6"/>')
+    svg.append('<text x="446" y="142" font-size="11" font-weight="700" fill="#0f766e" text-anchor="middle">Triton Fused Q/K/V + Dekker Pack</text>')
+    svg.append('<text x="446" y="160" font-size="9.4" fill="#0f172a" text-anchor="middle">q̃ = [√(D/(D−4)) R(+Φ<tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2">)q, −z</tspan><tspan dy="2" font-size="7.2">hi</tspan><tspan dy="-2">, s, −z</tspan><tspan dy="2" font-size="7.2">lo</tspan><tspan dy="-2">, s]</tspan></text>')
+    svg.append('<text x="446" y="177" font-size="9.4" fill="#0f172a" text-anchor="middle">k̃ = [R(+Φ<tspan dy="2" font-size="7.2">n</tspan><tspan dy="-2">)k,  s, +z</tspan><tspan dy="2" font-size="7.2">hi</tspan><tspan dy="-2">, s, +z</tspan><tspan dy="2" font-size="7.2">lo</tspan><tspan dy="-2">]</tspan></text>')
+    svg.append('<text x="446" y="194" font-size="9.4" fill="#0f172a" text-anchor="middle">ṽ = R(−Φ<tspan dy="2" font-size="7.2">n</tspan><tspan dy="-2">) v    (all D value channels)</tspan></text>')
+    svg.append('<rect x="346" y="206" width="200" height="36" rx="4" fill="#ffffff" stroke="#99f6e4" stroke-width="1"/>')
+    svg.append('<text x="446" y="220" font-size="9.0" font-weight="600" fill="#115e59" text-anchor="middle">14-bit Dekker bf16 (60+4 / 124+4):</text>')
+    svg.append('<text x="446" y="235" font-size="9.0" fill="#334155" text-anchor="middle">⟨q̃<tspan dy="2" font-size="7">m</tspan><tspan dy="-2">, k̃</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">⟩/√D = a</tspan><tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> − λ</tspan><tspan dy="2" font-size="7">h</tspan><tspan dy="-2">(C</tspan><tspan dy="2" font-size="7">m</tspan><tspan dy="-2"> − C</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">)</tspan></text>')
+
+    # Arrows Clock & QKV -> Triton Pack
+    svg.append('<path d="M 304 109 L 319 109 L 319 160 L 331 160" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrTeal)"/>')
+    svg.append('<path d="M 304 250 L 319 250 L 319 216 L 331 216" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>')
+
+    # Bottom row inside Panel A: FA3 -> Output Unrotation -> Result
+    svg.append('<rect x="26" y="302" width="212" height="62" rx="6" fill="#0f172a" stroke="#0f172a" stroke-width="1.5"/>')
+    svg.append('<text x="132" y="323" font-size="11.2" font-weight="700" fill="#ffffff" text-anchor="middle">Unmodified FlashAttention-3</text>')
+    svg.append('<text x="132" y="339" font-size="9.4" fill="#cbd5e1" text-anchor="middle">SDPA(q̃, k̃, ṽ, is_causal=True)</text>')
+    svg.append('<text x="132" y="355" font-size="9.0" fill="#5eead4" text-anchor="middle">Immutable write-once KV cache (k̃<tspan dy="2" font-size="7">n</tspan><tspan dy="-2">, ṽ</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">)</tspan></text>')
+
+    svg.append('<rect x="268" y="302" width="166" height="62" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.6"/>')
+    svg.append('<text x="351" y="321" font-size="10.8" font-weight="700" fill="#0f766e" text-anchor="middle">Output Transport</text>')
+    svg.append('<text x="351" y="338" font-size="9.6" font-weight="600" fill="#0f172a" text-anchor="middle">o<tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2"> = R(+Φ</tspan><tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2">) Σ α</tspan><tspan dy="2" font-size="7.2">mn</tspan><tspan dy="-2"> ṽ</tspan><tspan dy="2" font-size="7.2">n</tspan></text>')
+    svg.append('<text x="351" y="355" font-size="9.0" fill="#115e59" text-anchor="middle">= Σ α<tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> R(Φ</tspan><tspan dy="2" font-size="7">m</tspan><tspan dy="-2"> − Φ</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">) v</tspan><tspan dy="2" font-size="7">n</tspan></text>')
+
+    svg.append('<rect x="460" y="302" width="98" height="62" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>')
+    svg.append('<text x="509" y="322" font-size="10.8" font-weight="700" fill="#0f172a" text-anchor="middle">W<tspan dy="2.5" font-size="7.5">O</tspan><tspan dy="-2.5"> Output</tspan></text>')
+    svg.append('<text x="509" y="339" font-size="9.4" fill="#0f766e" font-weight="600" text-anchor="middle">Damped Helix</text>')
+    svg.append('<text x="509" y="356" font-size="9.2" fill="#475569" text-anchor="middle">e<tspan dy="-3.5" font-size="7.2">(−λ+iθ)ΔC</tspan></text>')
+
+    # Route arrow from Triton Pack down and over to FA3
+    svg.append('<path d="M 446 252 L 446 291 L 132 291 L 132 299" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>')
+    svg.append('<line x1="238" y1="333" x2="265" y2="333" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>')
+    svg.append('<line x1="434" y1="333" x2="457" y2="333" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arrTeal)"/>')
+
+    # Feed C_{m,h} line from Clock into Output Transport
+    svg.append('<path d="M 216 68 L 216 58 L 568 58 L 568 286 L 351 286 L 351 299" fill="none" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrTeal)"/>')
+    svg.append('<text x="415" y="70" font-size="8.8" font-weight="600" fill="#0f766e" text-anchor="middle">shared clock C<tspan dy="2" font-size="6.8">m,h</tspan></text>')
+
+    # ---------------- PANEL B: Proposition-2 Role-Split Bifurcation ----------------
+    svg.append('<text x="606" y="34" font-size="13.5" font-weight="700" fill="#0f172a">B. Far-Mass vs. Pause Tension (Prop. 2)</text>')
+    svg.append('<text x="606" y="50" font-size="10.0" fill="#475569">Why one clock floor cannot both freeze pauses &amp; bound far mass</text>')
+
+    # Theorem callout box
+    svg.append('<rect x="606" y="64" width="328" height="68" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>')
+    svg.append('<text x="770" y="81" font-size="10.0" font-weight="700" fill="#92400e" text-anchor="middle">Prop. 2: Uniform Far-Mass Tail Bound (|a<tspan dy="2" font-size="7.2">mn</tspan><tspan dy="-2">| ≤ B)</tspan></text>')
+    svg.append('<text x="770" y="102" font-size="9.6" font-weight="600" fill="#0f172a" text-anchor="middle">g<tspan dy="2" font-size="7">t</tspan><tspan dy="-2"> ≥ ε &gt; 0 ⇒ Σ</tspan><tspan dy="2" font-size="7">n≤m−L</tspan><tspan dy="-2"> α</tspan><tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> ≤ e</tspan><tspan dy="-3.5" font-size="7">2B</tspan><tspan dy="3.5"> · e</tspan><tspan dy="-3.5" font-size="7">−λεL</tspan><tspan dy="3.5"> / (1 − e</tspan><tspan dy="-3.5" font-size="7">−λε</tspan><tspan dy="3.5">)</tspan></text>')
+    svg.append('<text x="770" y="121" font-size="9.1" fill="#78350f" text-anchor="middle">As ε → 0 (paused clock), token-distance tail control vanishes</text>')
+
+    # Role 1: Vault Group (hk = 0)
+    svg.append('<rect x="606" y="145" width="328" height="98" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.5"/>')
+    svg.append('<text x="618" y="164" font-size="10.8" font-weight="700" fill="#0f766e">1. Vault Heads (hk = 0; ε<tspan dy="2" font-size="7.5">0</tspan><tspan dy="-2"> = 0, λ</tspan><tspan dy="2" font-size="7.5">0</tspan><tspan dy="-2"> ≈ 5×10</tspan><tspan dy="-3.5" font-size="7.5">−4</tspan><tspan dy="3.5">)</tspan></text>')
+    svg.append('<text x="618" y="180" font-size="9.3" fill="#334155">Pauses across boilerplate / noisy silence → preserves untouched</text>')
+    svg.append('<text x="618" y="193" font-size="9.3" fill="#334155">early facts &amp; speaker identity across 16k–64k (or pure NoPE).</text>')
+    # Mini schematic wave for vault clock (flat step function)
+    svg.append('<rect x="618" y="202" width="304" height="31" rx="4" fill="#ffffff" stroke="#a7f3d0"/>')
+    svg.append('<polyline fill="none" stroke="#0f766e" stroke-width="2.2" points="628,226 662,226 670,218 752,218 760,211 852,211 860,207 912,207"/>')
+    svg.append('<text x="712" y="214" font-size="8.3" fill="#0f766e" text-anchor="middle">pause / filler (ΔC ≈ 0)</text>')
+    svg.append('<text x="808" y="227" font-size="8.3" fill="#0f766e" text-anchor="middle">event jump</text>')
+
+    # Role 2: Discourse & Syntactic Ruler Heads (hk = 1..H_kv-1)
+    svg.append('<rect x="606" y="255" width="328" height="110" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>')
+    svg.append('<text x="618" y="274" font-size="10.8" font-weight="700" fill="#1d4ed8">2. Discourse &amp; Ruler Heads (ε &gt; 0, λ ∈ [.015, .08])</text>')
+    svg.append('<text x="618" y="290" font-size="9.3" fill="#334155">Positive floor guarantees Prop. 2 exponential far-mass decay:</text>')
+    svg.append('<text x="618" y="303" font-size="9.3" fill="#334155">prevents 16× phase aliasing, evicts stale keys, counts indents.</text>')
+    # Mini schematic damped helix / fast ramp
+    svg.append('<rect x="618" y="312" width="304" height="44" rx="4" fill="#ffffff" stroke="#bfdbfe"/>')
+    svg.append('<polyline fill="none" stroke="#2563eb" stroke-width="2.0" points="628,350 658,345 688,340 718,335 748,331 778,327 808,324 838,322 868,321 912,320"/>')
+    svg.append('<polyline fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="3,2" points="628,324 658,330 688,337 718,342 748,346 778,349 808,350 838,351 868,352 912,352"/>')
+    svg.append('<text x="720" y="322" font-size="8.2" fill="#1d4ed8" font-weight="600">clock C(t) rises (g ≥ ε)</text>')
+    svg.append('<text x="822" y="346" font-size="8.2" fill="#b45309" font-weight="600">exp(−λΔC) tail → 0</text>')
+
+    svg.append("</svg>")
+    out_path.write_text("\n".join(svg))
+
+
 def build_fig1_loss_and_ppl(data: dict, out_path: Path) -> None:
     """Two-panel figure: (A) 3-seed 124M FineWeb-Edu loss trajectory, (B) Held-out Val PPL."""
     runs = data["runs"]
@@ -177,7 +302,7 @@ def build_fig2_long_context_kv(data: dict, out_path: Path) -> None:
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
         'style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">'
     ]
-    svg.append('<text x="65" y="28" font-size="14.5" font-weight="700" fill="#111827">Zero-Shot Real-Prose Long-Context KV-Overwrite &amp; Untouched Retention (Trained Strictly at T = 1024)</text>')
+    svg.append('<text x="65" y="28" font-size="14.0" font-weight="700" fill="#111827">Length-Generalizing Prose KV-Overwrite &amp; Untouched Retention (400-Step T ≤ 1024 Probe → 4× Eval)</text>')
 
     ax_x, ax_y, ax_w, ax_h = 65, 52, 825, 255
     svg.append(f'<rect x="{ax_x}" y="{ax_y}" width="{ax_w}" height="{ax_h}" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>')
@@ -517,7 +642,7 @@ def build_fig5_cross_modality_audio(out_path: Path) -> None:
         svg.append(f'<text x="{cx + bw_b/2:.1f}" y="{bx_y + bx_h + 14}" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">{_esc(parts[0])}</text>')
         svg.append(f'<text x="{cx + bw_b/2:.1f}" y="{bx_y + bx_h + 25}" font-size="8.3" fill="#6b7280" text-anchor="middle">{_esc(parts[1])}</text>')
 
-    svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="366" font-size="9.8" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6 freezes 98% of noise ticks; FoX blows up 4.6×</text>')
+    svg.append(f'<text x="{bx_x + bx_w/2:.1f}" y="366" font-size="8.7" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6: 1.01× net (90.6% noise-frame drop); FoX: 4.6×</text>')
 
     # ------------------------------------------------------------------
     # Panel C: Zero-Probe Matched-Control T=8k Speaker Resumption Gain
@@ -579,13 +704,15 @@ def main() -> None:
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     svgs = [
+        fig_dir / "fig0_architecture_schematic.svg",
         fig_dir / "fig1_fineweb_124m_loss.svg",
         fig_dir / "fig2_long_context_kv_4096.svg",
         fig_dir / "fig3_clock_hierarchy_12layer.svg",
     ]
-    build_fig1_loss_and_ppl(data, svgs[0])
-    build_fig2_long_context_kv(data, svgs[1])
-    build_fig3_clock_hierarchy(data, svgs[2])
+    build_fig0_architecture_schematic(svgs[0])
+    build_fig1_loss_and_ppl(data, svgs[1])
+    build_fig2_long_context_kv(data, svgs[2])
+    build_fig3_clock_hierarchy(data, svgs[3])
 
     pos_json = root / "results" / "fineweb_124m_unprobed_pos4096_ckpt.json"
     if pos_json.exists():

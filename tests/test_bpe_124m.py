@@ -493,6 +493,85 @@ def test_bf16_tc_chunked_ema_scan_precision_and_grad() -> None:
             assert rel_l2 < 0.015, f"bf16-TC EMA {name} drift too large at T={T}: rel_l2={rel_l2:.5f}"
 
 
+def test_v064_static_hetero_and_rolesplit_qk_arms() -> None:
+    """Verify B2 (`static_hetero_dekker_60_4`), B3-min (`split_ema2_rolesplit_qk_60_4`), and QK-only Dekker autograd."""
+    from bpe_124m import _fused_qkv_dekker_60_4_qk_fwd_op
+
+    # 1. Exact fp64 gradcheck for _fused_qkv_dekker_60_4_qk_fwd_op (Q/K rotated, V unrotated)
+    torch.manual_seed(20261229)
+    qkv_64 = torch.randn(1, 5, 2, 3 * 16 - 8, dtype=torch.float64, requires_grad=True)
+    clk_64 = torch.cumsum(torch.rand(1, 2, 5, dtype=torch.float64) * 0.4 + 0.1, dim=-1).detach().requires_grad_(True)
+    lam_64 = torch.tensor([0.02, 0.06], dtype=torch.float64, requires_grad=True)
+    inv_f16 = 1.0 / (10000.0 ** (torch.arange(0, 16, 2, dtype=torch.float64) / 16.0))
+    assert torch.autograd.gradcheck(
+        lambda qkv, c, l: _fused_qkv_dekker_60_4_qk_fwd_op(qkv, c, l, inv_f16),
+        (qkv_64, clk_64, lam_64),
+        eps=1e-6,
+        atol=1e-4,
+        rtol=1e-3,
+    )
+    # Verify V output is unrotated (identical to raw V slice of qkv_184)
+    _, _, v_out = _fused_qkv_dekker_60_4_qk_fwd_op(qkv_64, clk_64, lam_64, inv_f16)
+    v_raw = qkv_64[:, :, :, 24:].transpose(1, 2)
+    assert torch.allclose(v_out, v_raw, atol=1e-12)
+
+    # 2. Parameter parity & alignment at 124M scale on meta device
+    cfg_124m = ScaleLMConfig()
+    with torch.device("meta"):
+        p_std = CausalBPETransformer(cfg_124m, arm="standard_rope").count_parameters()
+        m_rs = CausalBPETransformer(cfg_124m, arm="split_ema2_rolesplit_60_4")
+        m_qk = CausalBPETransformer(cfg_124m, arm="split_ema2_rolesplit_qk_60_4")
+        m_st = CausalBPETransformer(cfg_124m, arm="static_hetero_dekker_60_4")
+        assert m_qk.count_parameters() == m_rs.count_parameters()
+        assert m_qk.d_ff == m_rs.d_ff
+        assert m_st.d_ff % 16 == 0
+        assert abs(m_st.count_parameters() - p_std) / p_std < 1e-5
+
+    # 3. KV-cache equivalence, fp32 buffer preservation, backward grads, & vault_mscale on mini models
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=64, n_heads=4, n_layers=4, base_d_ff=128, d_gate_ema=16, d_gate_gram=6)
+    seq = torch.randint(5, 110, (2, 24))
+
+    # B2: static_hetero_dekker_60_4
+    m_b2 = CausalBPETransformer(cfg_mini, arm="static_hetero_dekker_60_4")
+    rates = [[0.03, 0.25, 0.55, 0.92] for _ in range(4)]
+    m_b2.set_static_clock_rates(rates)
+    lg, loss, diag = m_b2(seq, targets=seq, return_diagnostics=True)
+    assert loss is not None and torch.isfinite(loss)
+    loss.backward()
+    assert m_b2.blocks[0].attn.spiral_eta.grad is not None
+    assert diag is not None and torch.allclose(diag[0]["g"][0, :, 0], torch.tensor(rates[0]))
+    m_b2.eval()
+    with torch.no_grad():
+        full_lg, _, _ = m_b2(seq, targets=seq)
+        cache = m_b2.init_kv_cache(2, 24, device="cpu", dtype=torch.float32)
+        p1 = m_b2.forward_with_kv_cache(seq[:, :9], cache, return_all_logits=True)
+        p2 = m_b2.forward_with_kv_cache(seq[:, 9:15], cache, return_all_logits=True)
+        steps = [p1, p2] + [m_b2.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False) for t in range(15, 24)]
+        assert (full_lg - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+    m_b2_bf = CausalBPETransformer(cfg_mini, arm="static_hetero_dekker_60_4")
+    m_b2_bf.set_static_clock_rates(rates)
+    m_b2_bf = m_b2_bf.bfloat16()
+    assert m_b2_bf.blocks[0].attn.static_rates.dtype == torch.float32
+
+    # B3-min: split_ema2_rolesplit_qk_60_4
+    m_b3 = CausalBPETransformer(cfg_mini, arm="split_ema2_rolesplit_qk_60_4")
+    eps0 = m_b3.blocks[0].attn.ema_gate.get_epsilons()
+    assert eps0 is not None and eps0[0].item() == 0.0 and abs(eps0[-1].item() - 0.85) < 1e-3
+    lg3, loss3, _ = m_b3(seq, targets=seq)
+    assert loss3 is not None and torch.isfinite(loss3)
+    loss3.backward()
+    assert m_b3.blocks[0].attn.ema_gate.u_proj.weight.grad is not None
+    assert m_b3.blocks[2].attn.unary_gate.weight.grad is not None
+    m_b3.eval()
+    with torch.no_grad():
+        full_lg3, _, _ = m_b3(seq, targets=seq)
+        cache3 = m_b3.init_kv_cache(2, 24, device="cpu", dtype=torch.float32)
+        pref3 = m_b3.forward_with_kv_cache(seq[:, :10], cache3, return_all_logits=True)
+        steps3 = [pref3] + [m_b3.forward_with_kv_cache(seq[:, t : t + 1], cache3, return_all_logits=False) for t in range(10, 24)]
+        assert (full_lg3 - torch.cat(steps3, dim=1)).abs().max().item() < 2e-5
+
+
+
 
 
 

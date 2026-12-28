@@ -6,13 +6,13 @@
 
 | Paper | Compiled PDF (Attach to GitHub Release) | Verified arXiv Tarball (Ready Once Endorsed) | Tag |
 | :--- | :--- | :--- | :---: |
-| **Paper 1A (`state-gated-rope`)** | `/Users/peterwei/wokshop/state-gated-rope/paper/state_gated_rope.pdf` | `/Users/peterwei/wokshop/state-gated-rope/paper/arxiv_submission.tar.gz` | `v0.6.3` |
+| **Paper 1A (`state-gated-rope`)** | `/Users/peterwei/wokshop/state-gated-rope/paper/state_gated_rope.pdf` | `/Users/peterwei/wokshop/state-gated-rope/paper/arxiv_submission.tar.gz` | `v0.6.4` |
 | **Paper 1B (`helical-mrope`, Stage 10 `FoX`/`CoPE`)** | `/Users/peterwei/wokshop/helical-mrope/paper/helical_mrope.pdf` (`3.7 MB`) | `/Users/peterwei/wokshop/helical-mrope/paper/arxiv_submission.tar.gz` (`3.5 MB`) | `v1.0.0` |
 | **Paper 2 (`gauge-rope`, `v1.1` closure)** | `/Users/peterwei/wokshop/gauge-rope/paper/gauge_rope.pdf` (`435 KB`) | `/Users/peterwei/wokshop/gauge-rope/paper/arxiv_submission.tar.gz` (`216 KB`) | `v1.1.1` |
 
 ### 3-Minute Zenodo DOI Minting Steps (Zero Endorsement Needed)
 1. Sign in at `https://zenodo.org` with GitHub (`metanoetes`) → **GitHub** settings → toggle ON `state-gated-rope`, `helical-mrope`, and `gauge-rope`.
-2. On GitHub, publish releases `v0.6.3` (`state-gated-rope`), `v1.0.0` (`helical-mrope`), and `v1.1.1` (`gauge-rope`) attaching each compiled PDF (`state_gated_rope.pdf`, `helical_mrope.pdf`, `gauge_rope.pdf`).
+2. On GitHub, publish releases `v0.6.4` (`state-gated-rope`), `v1.0.0` (`helical-mrope`), and `v1.1.1` (`gauge-rope`) attaching each compiled PDF (`state_gated_rope.pdf`, `helical_mrope.pdf`, `gauge_rope.pdf`).
 3. Zenodo automatically mints a permanent `https://doi.org/10.5281/zenodo.XXXXXXX` DOI for each release within ~2 minutes. Replace `[DOI_1A]`, `[DOI_1B]`, `[DOI_2]` below (or use the direct GitHub Release PDF URLs right away).
 
 ---
@@ -28,7 +28,7 @@ Hi Prime Intellect team,
 
 Following up briefly on my Fast Compute Grant application ("Helical State-Gated RoPE: 350M & 1.2B Chinchilla Scaling", submitted [ORIGINAL_DATE]). Since submitting, all three companion open-source preprints, compiled PDFs, and raw experimental JSONs under MIT license are complete and archived:
 
-1. State-Gated RoPE v0.6.3 (1D text/code/speech, 18.6B tokens, wall-clock RoPE control, 22/22 H100 Triton parity, OLMo-2-1B RoPE lock-in proof): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
+1. State-Gated RoPE v0.6.4 (1D text/code/speech, 19.6B tokens, zero-adaptation 16k prefix utilization, static-hetero & No-V-Rot causal ablations [88%-93% streaming 16k recall], live H100 FA3 2-ch vs 4-ch Dekker audit, wall-clock RoPE control, 24/24 H100 Triton parity, OLMo-2-1B RoPE lock-in proof): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
 2. Helical M-RoPE v1.0.0 (82M-197M action-conditioned DROID/berkeley_rpt video, 94.1% zero-mask PhysKV eviction, 3-seed Stage-10 FoX/EMA-FoX/CoPE closure): [DOI_1B] | https://github.com/metanoetes/helical-mrope
 3. Gauge-RoPE v1.1.1 (Non-Abelian SO(3)+1 Graded-Fiber attention inside unmodified FlashAttention, 3-seed Conformal-Abelian + I2b recovery + 1.25B GQA 124 FP8 + 4 BF16 64k bench): [DOI_2] | https://github.com/metanoetes/gauge-rope
 
@@ -53,7 +53,7 @@ Hello TRC team,
 Sharing a brief factual milestone update for my pending TRC application ("Helical State-Gated RoPE: 350M & 1.2B Chinchilla Scaling", submitted [ORIGINAL_DATE] under [YOUR_GCP_EMAIL]):
 
 1. All three MIT-licensed companion preprints and compiled PDFs are now archived with permanent DOIs:
-   - State-Gated RoPE (18B tokens + OLMo-2-1B retrofit lock-in proof showing from-scratch pretraining is required): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
+   - State-Gated RoPE v0.6.4 (19.6B tokens + zero-adaptation 16k prefix utilization + static-hetero/No-V-Rot causal ablations + OLMo-2-1B retrofit lock-in proof showing from-scratch pretraining is required): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
    - Helical M-RoPE (197M video world models, 94.1% zero-mask physical KV eviction, 3-seed FoX/CoPE closure): [DOI_1B] | https://github.com/metanoetes/helical-mrope
    - Gauge-RoPE v1.1 (Non-Abelian SO(3)+1 graded-fiber parallel transport inside unmodified attention): [DOI_2] | https://github.com/metanoetes/gauge-rope
 2. In addition to our existing JAX/Pallas SplashAttention module (state_gated_rope/jax_gqa_v21.py) and TPU FSDP runner (train_jax_tpu_scale.py), we have added and CPU-verified state_gated_rope/jax_graded_gqa_128.py — a pure-JAX conformal double-Cayley SU(2) associative scan (jax.lax.associative_scan + O(T) Lie-algebra custom_vjp) feeding unmodified TPU Pallas SplashAttention with <1e-5 forward, T=1 jit-decode, and jax.grad parity against PyTorch.
@@ -79,7 +79,7 @@ Title: Abelian (SO(2)) vs. Non-Abelian (SO(3)+1) Event-Driven Phase Transport In
 Summary:
 Standard Rotary Position Embeddings (RoPE) advance phase by fixed token index, commute (trapping fixed-depth Transformers inside TC^0), and leave Values unrotated. Across three completed MIT-licensed preprints totaling >20B tokens and >6.2M real robot video frames, we show that data-driven phase transport and 14-bit Dekker double-bf16 helical damping run inside 100% unmodified Hopper cuDNN FlashAttention-3 with write-once immutable KV caches:
 
-1. State-Gated RoPE ([DOI_1A] | https://github.com/metanoetes/state-gated-rope): 124M FineWeb-Edu 3-seed wins over RoPE, FoX, and RoPE-NoPE (3.45 vs 3.49 nats), flat 16k zero-shot single-doc perplexity vs Static YaRN, 56%-78% streaming 16k recall (vs 7% FoX, 10% RoPE), 125M Mimi speech noise freezing (98%), and OLMo-2-1B surgery proving from-scratch pretraining is required.
+1. State-Gated RoPE v0.6.4 ([DOI_1A] | https://github.com/metanoetes/state-gated-rope): 124M FineWeb-Edu 3-seed wins over RoPE, FoX, and RoPE-NoPE (3.45 vs 3.49 nats), zero-adaptation 16k distant-prefix utilization (+0.114 to +0.179 nats on distant bigrams, p<1e-16, vs +0.002 fixed-helix), 88%-93% streaming 16k task-adapted recall with V-rot OFF (vs 16% static-hetero, 7% FoX, 10% RoPE), 125M Mimi speech 90.6% noisy-pause frame suppression (1.01x net clock vs 4.60x FoX), and OLMo-2-1B surgery proving from-scratch pretraining is required.
 2. Helical M-RoPE ([DOI_1B] | https://github.com/metanoetes/helical-mrope): 82M-197M action-conditioned DROID and moving wrist-cam video world models achieving 89%-94% zero-mask physical KV eviction, 0/32 post-pause freezes (vs 11-26/32 on M-RoPE/Sink+W/FoX), 2.15x-2.70x H100 decode speedup, and 3-seed Stage-10 closure against FoX, EMA-FoX, and CoPE.
 3. Gauge-RoPE v1.1 ([DOI_2] | https://github.com/metanoetes/gauge-rope): Role-split Graded-Fiber Non-Abelian SO(3)+1 transport via zero-trig conformal double-Cayley (quat_cayley2) and micro-tiled (TILE_NB=8) Triton kernels. Beats RoPE, Exact-Twin, and Conformal-Abelian SO(2)^30 3/3 seeds on 124M FineWeb+Python, achieves 2/3 OOD A_5 state-tracking grokking (85.2%/77.0% at L=96 vs 0/3 controls) with 2.6x-4.0x lower catastrophic forgetting, and hits 85.9% (4k) / 92.5% (16k) of compiled 1.25B GQA RoPE training speed with 0.999664 cosine at 64k under hybrid 124 FP8 E4M3FN + 4 BF16 KV quantization.
 
@@ -99,7 +99,7 @@ Hi Modal team,
 
 I am an independent researcher who has run all of my recent FlashAttention-3 / Triton research serverlessly on Modal H100s (profile: metanoetes) across three completed MIT-licensed preprints:
 
-1. State-Gated RoPE (23 matched 124M FineWeb runs, 127M GQA, 9 Mimi speech runs, OLMo-2-1B surgery): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
+1. State-Gated RoPE v0.6.4 (26 matched 124M FineWeb runs, 127M GQA, 9 Mimi speech runs, OLMo-2-1B surgery, 24/24 H100 Triton parity): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
 2. Helical M-RoPE (82M-197M DROID & berkeley_rpt video world models, 94.1% zero-mask PhysKV eviction, 3-seed FoX/CoPE closure): [DOI_1B] | https://github.com/metanoetes/helical-mrope
 3. Gauge-RoPE v1.1 (Non-Abelian SO(3)+1 micro-tiled Triton kernels inside unmodified Hopper FA3, 1.25B GQA 124 FP8 + 4 BF16 64k scaling): [DOI_2] | https://github.com/metanoetes/gauge-rope
 

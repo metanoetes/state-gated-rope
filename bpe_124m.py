@@ -662,6 +662,7 @@ if HAS_TRITON:
         ROTARY: tl.constexpr,
         SPLIT_BF16: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        V_ROTARY: tl.constexpr = True,
     ):
         pid_bh = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -709,8 +710,12 @@ if HAS_TRITON:
             qc1 = (q0 * sin_p + q1 * cos_p) * scale_q
             kc0 = k0 * cos_p - k1 * sin_p
             kc1 = k0 * sin_p + k1 * cos_p
-            vy0 = v0 * cos_p + v1 * sin_p
-            vy1 = -v0 * sin_p + v1 * cos_p
+            if V_ROTARY:
+                vy0 = v0 * cos_p + v1 * sin_p
+                vy1 = -v0 * sin_p + v1 * cos_p
+            else:
+                vy0 = v0
+                vy1 = v1
         else:
             qc0 = q0 * scale_q
             qc1 = q1 * scale_q
@@ -749,6 +754,7 @@ if HAS_TRITON:
         z_scale,
         ROTARY: tl.constexpr,
         BLOCK_T: tl.constexpr,
+        V_ROTARY: tl.constexpr = True,
     ):
         pid_bh = tl.program_id(0)
         pid_t = tl.program_id(1)
@@ -800,18 +806,22 @@ if HAS_TRITON:
             dk0 = dky0 * cos_p + dky1 * sin_p
             dk1 = -dky0 * sin_p + dky1 * cos_p
 
-            vy0 = v0 * cos_p + v1 * sin_p
-            vy1 = -v0 * sin_p + v1 * cos_p
-            dv0 = dvy0 * cos_p - dvy1 * sin_p
-            dv1 = dvy0 * sin_p + dvy1 * cos_p
-
             dphi_qk = tl.where(
                 is_content_qk & mask,
                 ((dqy1 * qy0 - dqy0 * qy1) + (dky1 * ky0 - dky0 * ky1)) * freq[None, :],
                 0.0,
             )
-            dphi_v = tl.where(mask, -(dvy1 * vy0 - dvy0 * vy1) * freq[None, :], 0.0)
-            dc_rot_t = tl.sum(dphi_qk + dphi_v, axis=1)
+            if V_ROTARY:
+                vy0 = v0 * cos_p + v1 * sin_p
+                vy1 = -v0 * sin_p + v1 * cos_p
+                dv0 = dvy0 * cos_p - dvy1 * sin_p
+                dv1 = dvy0 * sin_p + dvy1 * cos_p
+                dphi_v = tl.where(mask, -(dvy1 * vy0 - dvy0 * vy1) * freq[None, :], 0.0)
+                dc_rot_t = tl.sum(dphi_qk + dphi_v, axis=1)
+            else:
+                dv0 = dvy0
+                dv1 = dvy1
+                dc_rot_t = tl.sum(dphi_qk, axis=1)
         else:
             dq0 = dqy0 * scale_q
             dq1 = dqy1 * scale_q
@@ -1314,6 +1324,210 @@ def _qkv_dekker_bwd(ctx, dq, dk, dv):
 
 
 _fused_qkv_dekker_60_4_fwd_op.register_autograd(_qkv_dekker_bwd, setup_context=_qkv_dekker_setup)
+
+
+@torch.library.custom_op("sgr::fused_qkv_dekker_60_4_qk_fwd", mutates_args=())
+def _fused_qkv_dekker_60_4_qk_fwd_op(
+    qkv_184: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Fused Q/K-only clock rotary + 4-channel Dekker decay packing (leaves V unrotated for B3-min ablation)."""
+    B, T, H, C_tot = qkv_184.shape
+    D = (C_tot + 8) // 3
+    D_rot = D - 4
+    scale_q = math.sqrt(D / D_rot)
+    s_bf16 = float(torch.tensor(D ** 0.25, dtype=torch.bfloat16).item())
+    z_scale = math.sqrt(D) / s_bf16
+    split_bf16 = qkv_184.dtype == torch.bfloat16
+
+    if HAS_TRITON and qkv_184.is_cuda and D == 64:
+        qkv_c = qkv_184.contiguous()
+        c_c = clock_f32.contiguous()
+        l_c = lambdas_f32.contiguous()
+        f_c = inv_freq_f32.contiguous()
+        q_out = torch.empty((B, H, T, 64), dtype=qkv_184.dtype, device=qkv_184.device)
+        k_out = torch.empty((B, H, T, 64), dtype=qkv_184.dtype, device=qkv_184.device)
+        v_out = torch.empty((B, H, T, 64), dtype=qkv_184.dtype, device=qkv_184.device)
+        BLOCK_T = 32
+        _fused_qkv_dekker_60_4_fwd_kernel[(B * H, triton.cdiv(T, BLOCK_T))](
+            qkv_c,
+            c_c,
+            l_c,
+            f_c,
+            q_out,
+            k_out,
+            v_out,
+            T=T,
+            H=H,
+            scale_q=scale_q,
+            s_bf16=s_bf16,
+            z_scale=z_scale,
+            ROTARY=True,
+            SPLIT_BF16=bool(split_bf16),
+            BLOCK_T=BLOCK_T,
+            V_ROTARY=False,
+        )
+        return q_out, k_out, v_out
+
+    q = qkv_184[:, :, :, :D_rot].transpose(1, 2)
+    k = qkv_184[:, :, :, D_rot : 2 * D_rot].transpose(1, 2)
+    v = qkv_184[:, :, :, 2 * D_rot :].transpose(1, 2)
+    P_rot = D_rot // 2
+    angles = clock_f32.unsqueeze(-1) * inv_freq_f32[:P_rot].to(clock_f32.dtype).view(1, 1, 1, P_rot)
+    cos_dt = torch.cos(angles).to(qkv_184.dtype)
+    sin_dt = torch.sin(angles).to(qkv_184.dtype)
+    q_c = apply_rotary_pre_cast(q, cos_dt, sin_dt, scale=scale_q)
+    k_c = apply_rotary_pre_cast(k, cos_dt, sin_dt)
+    v_c = v.clone(memory_format=torch.contiguous_format)
+
+    z_full = lambdas_f32.view(1, H, 1, 1) * clock_f32.unsqueeze(-1) * z_scale
+    if split_bf16:
+        z_hi_dt = z_full.to(torch.bfloat16)
+        z_lo_dt = (z_full.float() - z_hi_dt.float()).to(torch.bfloat16)
+    else:
+        z_hi_dt = z_full.to(qkv_184.dtype)
+        z_lo_dt = torch.zeros_like(z_hi_dt)
+    s_dt = torch.full_like(z_hi_dt, s_bf16)
+    q_out = torch.cat([q_c, -z_hi_dt, s_dt, -z_lo_dt, s_dt], dim=-1).contiguous()
+    k_out = torch.cat([k_c, s_dt, z_hi_dt, s_dt, z_lo_dt], dim=-1).contiguous()
+    return q_out, k_out, v_c
+
+
+@_fused_qkv_dekker_60_4_qk_fwd_op.register_fake
+def _(
+    qkv_184: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    B, T, H, C_tot = qkv_184.shape
+    D = (C_tot + 8) // 3
+    return (
+        qkv_184.new_empty((B, H, T, D)),
+        qkv_184.new_empty((B, H, T, D)),
+        qkv_184.new_empty((B, H, T, D)),
+    )
+
+
+@torch.library.custom_op("sgr::fused_qkv_dekker_60_4_qk_bwd", mutates_args=())
+def _fused_qkv_dekker_60_4_qk_bwd_op(
+    dq: torch.Tensor,
+    dk: torch.Tensor,
+    dv: torch.Tensor,
+    qkv_184: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    B, T, H, C_tot = qkv_184.shape
+    D = (C_tot + 8) // 3
+    D_rot = D - 4
+    scale_q = math.sqrt(D / D_rot)
+    s_bf16 = float(torch.tensor(D ** 0.25, dtype=torch.bfloat16).item())
+    z_scale = math.sqrt(D) / s_bf16
+
+    if HAS_TRITON and qkv_184.is_cuda and D == 64:
+        dq_c, dk_c, dv_c = dq.contiguous(), dk.contiguous(), dv.contiguous()
+        qkv_c = qkv_184.contiguous()
+        c_c = clock_f32.contiguous()
+        l_c = lambdas_f32.contiguous()
+        f_c = inv_freq_f32.contiguous()
+        dqkv = torch.empty_like(qkv_c)
+        dc = torch.empty_like(c_c)
+        dlam = torch.zeros_like(l_c)
+        BLOCK_T = 32
+        _fused_qkv_dekker_60_4_bwd_kernel[(B * H, triton.cdiv(T, BLOCK_T))](
+            dq_c,
+            dk_c,
+            dv_c,
+            qkv_c,
+            c_c,
+            l_c,
+            f_c,
+            dqkv,
+            dc,
+            dlam,
+            T=T,
+            H=H,
+            scale_q=scale_q,
+            z_scale=z_scale,
+            ROTARY=True,
+            BLOCK_T=BLOCK_T,
+            V_ROTARY=False,
+        )
+        return dqkv, dc, dlam
+
+    w_dtype = torch.float64 if qkv_184.dtype == torch.float64 else torch.float32
+    P_rot = D_rot // 2
+    q = qkv_184[:, :, :, :D_rot].transpose(1, 2).to(w_dtype)
+    k = qkv_184[:, :, :, D_rot : 2 * D_rot].transpose(1, 2).to(w_dtype)
+    dq_f, dk_f, dv_f = dq.to(w_dtype), dk.to(w_dtype), dv.to(w_dtype)
+    c_w = clock_f32.to(w_dtype)
+    lam_w = lambdas_f32.to(w_dtype)
+    freq_w = inv_freq_f32.to(w_dtype)
+
+    angles = c_w.unsqueeze(-1) * freq_w[:P_rot].view(1, 1, 1, P_rot)
+    cos_qk, sin_qk = torch.cos(angles), torch.sin(angles)
+
+    q0, q1 = q[..., 0::2], q[..., 1::2]
+    dqy0, dqy1 = dq_f[..., :D_rot:2], dq_f[..., 1:D_rot:2]
+    qy0 = (q0 * cos_qk - q1 * sin_qk) * scale_q
+    qy1 = (q0 * sin_qk + q1 * cos_qk) * scale_q
+    dq0 = (dqy0 * cos_qk + dqy1 * sin_qk) * scale_q
+    dq1 = (-dqy0 * sin_qk + dqy1 * cos_qk) * scale_q
+    dq_bht = torch.stack([dq0, dq1], dim=-1).flatten(-2)
+
+    k0, k1 = k[..., 0::2], k[..., 1::2]
+    dky0, dky1 = dk_f[..., :D_rot:2], dk_f[..., 1:D_rot:2]
+    ky0 = k0 * cos_qk - k1 * sin_qk
+    ky1 = k0 * sin_qk + k1 * cos_qk
+    dk0 = dky0 * cos_qk + dky1 * sin_qk
+    dk1 = -dky0 * sin_qk + dky1 * cos_qk
+    dk_bht = torch.stack([dk0, dk1], dim=-1).flatten(-2)
+
+    dc_rot = (((dqy1 * qy0 - dqy0 * qy1) + (dky1 * ky0 - dky0 * ky1)) * freq_w[:P_rot].view(1, 1, 1, P_rot)).sum(
+        dim=-1
+    )
+    dqkv_out = torch.cat([dq_bht.transpose(1, 2), dk_bht.transpose(1, 2), dv_f.transpose(1, 2)], dim=-1).to(
+        qkv_184.dtype
+    )
+    dz = -dq_f[..., D_rot] + dk_f[..., D_rot + 1]
+    dc_out = dc_rot + dz * (lam_w.view(1, H, 1) * z_scale)
+    dlam_out = (dz * c_w * z_scale).sum(dim=(0, 2))
+    return dqkv_out.contiguous(), dc_out.to(clock_f32.dtype).contiguous(), dlam_out.to(lambdas_f32.dtype).contiguous()
+
+
+@_fused_qkv_dekker_60_4_qk_bwd_op.register_fake
+def _(
+    dq: torch.Tensor,
+    dk: torch.Tensor,
+    dv: torch.Tensor,
+    qkv_184: torch.Tensor,
+    clock_f32: torch.Tensor,
+    lambdas_f32: torch.Tensor,
+    inv_freq_f32: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    return (
+        torch.empty_like(qkv_184, memory_format=torch.contiguous_format),
+        torch.empty_like(clock_f32, memory_format=torch.contiguous_format),
+        torch.empty_like(lambdas_f32, memory_format=torch.contiguous_format),
+    )
+
+
+def _qkv_dekker_qk_setup(ctx, inputs, output):
+    qkv_184, clock_f32, lambdas_f32, inv_freq_f32 = inputs
+    ctx.save_for_backward(qkv_184, clock_f32, lambdas_f32, inv_freq_f32)
+
+
+def _qkv_dekker_qk_bwd(ctx, dq, dk, dv):
+    qkv_184, clock_f32, lambdas_f32, inv_freq_f32 = ctx.saved_tensors
+    dqkv, dc, dlam = _fused_qkv_dekker_60_4_qk_bwd_op(dq, dk, dv, qkv_184, clock_f32, lambdas_f32, inv_freq_f32)
+    return dqkv, dc, dlam, None
+
+
+_fused_qkv_dekker_60_4_qk_fwd_op.register_autograd(_qkv_dekker_qk_bwd, setup_context=_qkv_dekker_qk_setup)
 
 
 @torch.library.custom_op("sgr::fused_out_rotary_btd_fwd", mutates_args=())
@@ -1865,9 +2079,12 @@ class ScaleAttentionArm(nn.Module):
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
+        "v21_rolesplit_dekker_qk_60_4",
         "hybrid_dekker_60_4",
         "unary_spiral_dekker_60_4",
         "unary_multibias_dekker_60_4",
+        "unary_multibias_dekker_qk_60_4",
+        "static_hetero_dekker_60_4",
         "fox_dekker_scalar",
     )
 
@@ -1875,7 +2092,13 @@ class ScaleAttentionArm(nn.Module):
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
+        "v21_rolesplit_dekker_qk_60_4",
         "hybrid_dekker_60_4",
+    )
+
+    QK_ONLY_DEKKER_60_4_ARMS = (
+        "v21_rolesplit_dekker_qk_60_4",
+        "unary_multibias_dekker_qk_60_4",
     )
 
     VALID_ARMS = (
@@ -1891,11 +2114,15 @@ class ScaleAttentionArm(nn.Module):
         "v2_spiral_dekker_60_4",
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
+        "v21_rolesplit_dekker_qk_60_4",
         "hybrid_dekker_60_4",
         "split_ema2_unary10_dekker_60_4",
         "split_ema2_rolesplit_60_4",
+        "split_ema2_rolesplit_qk_60_4",
         "unary_spiral_dekker_60_4",
         "unary_multibias_dekker_60_4",
+        "unary_multibias_dekker_qk_60_4",
+        "static_hetero_dekker_60_4",
         "fixed_spiral_62_2",
         "v2_spiral_flex",
         "v2_full_qkv",
@@ -1919,6 +2146,8 @@ class ScaleAttentionArm(nn.Module):
             arm = "v21_floor_dekker_60_4"
         elif arm == "split_ema2_rolesplit_60_4":
             arm = "v21_rolesplit_dekker_60_4"
+        elif arm == "split_ema2_rolesplit_qk_60_4":
+            arm = "v21_rolesplit_dekker_qk_60_4"
         assert d_model % n_heads == 0
         self.d_model = d_model
         self.n_heads = n_heads
@@ -1930,7 +2159,13 @@ class ScaleAttentionArm(nn.Module):
         self.rope_orig_max_len: int = 1024
         self.n_vault_heads: int = (
             (max(1, n_heads // 4) if n_heads > 1 else 0)
-            if arm in ("v21_rolesplit_dekker_60_4", "unary_multibias_dekker_60_4")
+            if arm in (
+                "v21_rolesplit_dekker_60_4",
+                "unary_multibias_dekker_60_4",
+                "v21_rolesplit_dekker_qk_60_4",
+                "unary_multibias_dekker_qk_60_4",
+                "static_hetero_dekker_60_4",
+            )
             else 0
         )
         self.vault_mscale: bool = False
@@ -1957,14 +2192,16 @@ class ScaleAttentionArm(nn.Module):
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=max_g, mode="ema")
         elif arm == "v21_floor_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="v21_floor")
-        elif arm == "v21_rolesplit_dekker_60_4":
+        elif arm in ("v21_rolesplit_dekker_60_4", "v21_rolesplit_dekker_qk_60_4"):
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.95, mode="v21_rolesplit")
         elif arm == "hybrid_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="hybrid")
         elif arm == "v2_full_qkv":
             self.gram_gate = FastGramSubspaceGate(d_model, n_heads, d_gate=d_gate_gram, max_gamma=0.90)
-        elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
+        elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
             self.unary_gate = nn.Linear(d_model, n_heads, bias=True)
+        elif arm == "static_hetero_dekker_60_4":
+            self.register_buffer("static_rates", torch.ones(n_heads, dtype=torch.float32), persistent=True)
         elif arm == "fox_dekker_scalar":
             self.fox_gate = nn.Linear(d_model, n_heads, bias=True)
             # Authentic Forgetting Transformer bias init: f_init in [0.82, 0.9985] (half-lives ~3.5 to ~460 tokens)
@@ -1975,7 +2212,13 @@ class ScaleAttentionArm(nn.Module):
                     )
             self.register_buffer("ones_lambda", torch.ones(n_heads, dtype=torch.float32), persistent=False)
 
-        if arm in ("v21_rolesplit_dekker_60_4", "unary_multibias_dekker_60_4"):
+        if arm in (
+            "v21_rolesplit_dekker_60_4",
+            "unary_multibias_dekker_60_4",
+            "v21_rolesplit_dekker_qk_60_4",
+            "unary_multibias_dekker_qk_60_4",
+            "static_hetero_dekker_60_4",
+        ):
             init_lams = (
                 torch.logspace(math.log10(0.0005), math.log10(0.06), steps=n_heads)
                 if n_heads > 1
@@ -2004,6 +2247,8 @@ class ScaleAttentionArm(nn.Module):
         self.inv_freq = self.inv_freq.to(dtype=torch.float32)
         if hasattr(self, "ones_lambda") and self.ones_lambda is not None:
             self.ones_lambda = self.ones_lambda.to(dtype=torch.float32)
+        if hasattr(self, "static_rates") and self.static_rates is not None:
+            self.static_rates = self.static_rates.to(dtype=torch.float32)
         return ret
 
     def _scaled_standard_inv_freq(self, seq_len: int) -> Tuple[torch.Tensor, float]:
@@ -2093,14 +2338,23 @@ class ScaleAttentionArm(nn.Module):
         if self.arm in self.DEKKER_60_4_ARMS:
             assert cum_clock is not None
             qkv_184 = self.qkv(x).view(B, T, self.n_heads, 3 * self.d_head - 8)
+            v_rot_on = self.arm not in self.QK_ONLY_DEKKER_60_4_ARMS
             if self.arm in self.EMA_DEKKER_60_4_ARMS:
                 assert ema_state is not None
                 g, _, new_ema = self.ema_gate(x, prev_state=None if (start_pos == 0 and T > 1) else ema_state)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
-            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
+                clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
+            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
                 new_ema = ema_state
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
+                lambdas = F.softplus(self.spiral_eta.float())
+                rotary_on = True
+                clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
+            elif self.arm == "static_hetero_dekker_60_4":
+                new_ema = ema_state
+                pos_1 = torch.arange(start_pos + 1, end_pos + 1, device=x.device, dtype=torch.float32).view(1, 1, T)
+                clock_step = (pos_1 * self.static_rates.view(1, self.n_heads, 1)).expand(B, self.n_heads, T).contiguous()
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
             else:
@@ -2109,10 +2363,14 @@ class ScaleAttentionArm(nn.Module):
                 g = F.softplus(-self.fox_gate(x).float()).transpose(1, 2)
                 lambdas = self.ones_lambda
                 rotary_on = False
+                v_rot_on = False
+                clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
 
-            clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
             new_clock = clock_step[:, :, -1]
-            q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock_step, lambdas, self.inv_freq, rotary_on)
+            if rotary_on and not v_rot_on:
+                q_64, k_64, v_64 = _fused_qkv_dekker_60_4_qk_fwd_op(qkv_184, clock_step, lambdas, self.inv_freq)
+            else:
+                q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock_step, lambdas, self.inv_freq, rotary_on)
             q_64 = self._apply_vault_query_mscale(q_64, start_pos)
             k_cache[:, :, start_pos:end_pos, :] = k_64
             v_cache[:, :, start_pos:end_pos, :] = v_64
@@ -2131,7 +2389,7 @@ class ScaleAttentionArm(nn.Module):
                 attn_out = F.scaled_dot_product_attention(
                     q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=(k_idx <= q_idx), is_causal=False
                 )
-            if rotary_on:
+            if v_rot_on:
                 out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock_step, self.inv_freq)
             else:
                 out_btd = attn_out.transpose(1, 2).contiguous().view(B, T, D)
@@ -2262,30 +2520,41 @@ class ScaleAttentionArm(nn.Module):
 
         if self.arm in self.DEKKER_60_4_ARMS:
             qkv_184 = self.qkv(x).view(B, T, self.n_heads, 3 * self.d_head - 8)
+            v_rot_on = self.arm not in self.QK_ONLY_DEKKER_60_4_ARMS
             if self.arm in self.EMA_DEKKER_60_4_ARMS:
                 g, _, _ = self.ema_gate(x)  # fp32
                 clock = torch.cumsum(g, dim=-1)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 diag_g = g
-            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4"):
+            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
                 clock = torch.cumsum(g, dim=-1)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 diag_g = g
+            elif self.arm == "static_hetero_dekker_60_4":
+                pos_1 = torch.arange(1, T + 1, device=x.device, dtype=torch.float32).view(1, 1, T)
+                clock = (pos_1 * self.static_rates.view(1, self.n_heads, 1)).expand(B, self.n_heads, T).contiguous()
+                lambdas = F.softplus(self.spiral_eta.float())
+                rotary_on = True
+                diag_g = self.static_rates.view(1, self.n_heads, 1).expand(B, self.n_heads, T)
             else:
                 raw_logit = self.fox_gate(x).float().transpose(1, 2)
                 neg_log_f = F.softplus(-raw_logit)  # -log(f_t) >= 0
                 clock = torch.cumsum(neg_log_f, dim=-1)
                 lambdas = self.ones_lambda
                 rotary_on = False
+                v_rot_on = False
                 diag_g = 1.0 - torch.sigmoid(raw_logit)  # forget rate 1 - f_t in (0, 1)
 
-            q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock, lambdas, self.inv_freq, rotary_on)
+            if rotary_on and not v_rot_on:
+                q_64, k_64, v_64 = _fused_qkv_dekker_60_4_qk_fwd_op(qkv_184, clock, lambdas, self.inv_freq)
+            else:
+                q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock, lambdas, self.inv_freq, rotary_on)
             q_64 = self._apply_vault_query_mscale(q_64, 0)
             attn_out = F.scaled_dot_product_attention(q_64, k_64, v_64, is_causal=True)
-            if rotary_on:
+            if v_rot_on:
                 out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock, self.inv_freq)
             else:
                 out_btd = attn_out.transpose(1, 2).contiguous().view(B, T, D)
@@ -2475,6 +2744,9 @@ def resolve_layer_arm(model_arm: str, layer_idx: int, n_layers: int) -> str:
     if model_arm == "split_ema2_rolesplit_60_4":
         n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
         return "v21_rolesplit_dekker_60_4" if layer_idx < n_shallow else "unary_multibias_dekker_60_4"
+    if model_arm == "split_ema2_rolesplit_qk_60_4":
+        n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
+        return "v21_rolesplit_dekker_qk_60_4" if layer_idx < n_shallow else "unary_multibias_dekker_qk_60_4"
     return model_arm
 
 
@@ -2558,7 +2830,7 @@ class CausalBPETransformer(nn.Module):
                 nn.init.normal_(blk.attn.gram_gate.u_proj.weight, mean=0.0, std=std)
             if hasattr(blk.attn, "unary_gate"):
                 nn.init.normal_(blk.attn.unary_gate.weight, mean=0.0, std=std)
-                if blk.attn.arm == "unary_multibias_dekker_60_4" and not blk.attn.unary_gate.bias.is_meta:
+                if blk.attn.arm in ("unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4") and not blk.attn.unary_gate.bias.is_meta:
                     with torch.no_grad():
                         H = self.cfg.n_heads
                         if H == 1:
@@ -2653,6 +2925,18 @@ class CausalBPETransformer(nn.Module):
             blk.attn.nope_mscale = bool(enabled)
             blk.attn.nope_orig_max_len = int(orig_max_len)
             blk.attn.nope_mscale_beta = float(beta)
+
+    def set_static_clock_rates(self, rates_per_layer: Sequence[Sequence[float]]) -> None:
+        """Load fixed per-(layer, head) clock speeds into `static_hetero_dekker_60_4` buffers."""
+        if len(rates_per_layer) != len(self.blocks):
+            raise ValueError(f"Expected {len(self.blocks)} layers of rates, got {len(rates_per_layer)}")
+        for li, (blk, rates) in enumerate(zip(self.blocks, rates_per_layer)):
+            if not hasattr(blk.attn, "static_rates"):
+                raise ValueError(f"Layer {li} arm {blk.attn.arm!r} has no static_rates buffer")
+            t_r = torch.as_tensor(rates, device=blk.attn.static_rates.device, dtype=torch.float32)
+            if t_r.shape != (blk.attn.n_heads,):
+                raise ValueError(f"Layer {li} rate shape {tuple(t_r.shape)} != ({blk.attn.n_heads},)")
+            blk.attn.static_rates.copy_(t_r)
 
     def init_kv_cache(
         self,

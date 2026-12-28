@@ -1,0 +1,1250 @@
+{
+  "qk_dekker_triton_parity": {
+    "triton_active": true,
+    "checks": {
+      "bpe_fused_qkv_dekker_60_4_qk_fp32": {
+        "q": {
+          "max_abs": 2e-07,
+          "mean_abs": 0.0,
+          "rel_l2": 0.0,
+          "finite": true
+        },
+        "k": {
+          "max_abs": 2e-07,
+          "mean_abs": 0.0,
+          "rel_l2": 0.0,
+          "finite": true
+        },
+        "v": {
+          "max_abs": 0.0,
+          "mean_abs": 0.0,
+          "rel_l2": 0.0,
+          "finite": true
+        },
+        "dqkv": {
+          "max_abs": 5e-07,
+          "mean_abs": 0.0,
+          "rel_l2": 0.0,
+          "finite": true
+        },
+        "dclock": {
+          "max_abs": 1e-06,
+          "mean_abs": 1e-07,
+          "rel_l2": 1e-07,
+          "finite": true
+        },
+        "dlam": {
+          "max_abs": 0.0007324,
+          "mean_abs": 0.0003357,
+          "rel_l2": 1e-07,
+          "finite": true
+        },
+        "passed": true
+      },
+      "bpe_fused_qkv_dekker_60_4_qk_bf16": {
+        "q": {
+          "max_abs": 0.015625,
+          "mean_abs": 0.000819,
+          "rel_l2": 0.0018175,
+          "finite": true
+        },
+        "k": {
+          "max_abs": 0.015625,
+          "mean_abs": 0.0005433,
+          "rel_l2": 0.0014267,
+          "finite": true
+        },
+        "v": {
+          "max_abs": 0.0,
+          "mean_abs": 0.0,
+          "rel_l2": 0.0,
+          "finite": true
+        },
+        "dqkv": {
+          "max_abs": 0.0078125,
+          "mean_abs": 0.0,
+          "rel_l2": 8.2e-06,
+          "finite": true
+        },
+        "dclock": {
+          "max_abs": 1e-06,
+          "mean_abs": 1e-07,
+          "rel_l2": 1e-07,
+          "finite": true
+        },
+        "dlam": {
+          "max_abs": 0.0007324,
+          "mean_abs": 0.0003789,
+          "rel_l2": 1e-07,
+          "finite": true
+        },
+        "passed": true
+      }
+    },
+    "all_passed": true
+  },
+  "dekker_2ch_vs_4ch_h100": {
+    "device": "NVIDIA H100 80GB HBM3",
+    "torch_version": "2.16.0+cu132",
+    "sdpa_backend": "FLASH_ATTENTION",
+    "sweep_exact_fp64": [
+      {
+        "lambda_C_T": 10.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 0.0058091,
+              "mean_abs": 0.0001921,
+              "rel_l2": 0.0064585,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0040219,
+              "mean_abs": 0.000144,
+              "rel_l2": 0.0074044,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0032859,
+              "mean_abs": 0.0001333,
+              "rel_l2": 0.0074296,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0184979,
+              "mean_abs": 0.0003491,
+              "rel_l2": 0.0064626,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.00078,
+              "mean_abs": 7.8e-05,
+              "rel_l2": 0.0075561,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0058091,
+              "mean_abs": 7.97e-05,
+              "rel_l2": 0.0028997,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0040219,
+              "mean_abs": 7.2e-05,
+              "rel_l2": 0.0039646,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0032859,
+              "mean_abs": 6.89e-05,
+              "rel_l2": 0.0039443,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0184979,
+              "mean_abs": 0.0001554,
+              "rel_l2": 0.0030568,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.00078,
+              "mean_abs": 3.48e-05,
+              "rel_l2": 0.0036726,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0058091,
+              "mean_abs": 7.97e-05,
+              "rel_l2": 0.0028997,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0040219,
+              "mean_abs": 7.2e-05,
+              "rel_l2": 0.0039646,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0032859,
+              "mean_abs": 6.89e-05,
+              "rel_l2": 0.0039441,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0184979,
+              "mean_abs": 0.0001554,
+              "rel_l2": 0.0030569,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.00078,
+              "mean_abs": 4.61e-05,
+              "rel_l2": 0.0045966,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 100.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 0.0995997,
+              "mean_abs": 0.0056156,
+              "rel_l2": 0.0949652,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0721964,
+              "mean_abs": 0.0036586,
+              "rel_l2": 0.0927323,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.1001363,
+              "mean_abs": 0.0033116,
+              "rel_l2": 0.0931622,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.2143209,
+              "mean_abs": 0.0098842,
+              "rel_l2": 0.0949473,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0299165,
+              "mean_abs": 0.0018303,
+              "rel_l2": 0.0904772,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0063982,
+              "mean_abs": 0.0002032,
+              "rel_l2": 0.0029408,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0037446,
+              "mean_abs": 0.0001819,
+              "rel_l2": 0.003906,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0032296,
+              "mean_abs": 0.0001807,
+              "rel_l2": 0.0039009,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0132506,
+              "mean_abs": 0.0004196,
+              "rel_l2": 0.0030802,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0007174,
+              "mean_abs": 9.3e-05,
+              "rel_l2": 0.0035387,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0063982,
+              "mean_abs": 0.0002033,
+              "rel_l2": 0.0029412,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0037446,
+              "mean_abs": 0.0001819,
+              "rel_l2": 0.0039056,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0032296,
+              "mean_abs": 0.0001807,
+              "rel_l2": 0.0039005,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0132506,
+              "mean_abs": 0.0004196,
+              "rel_l2": 0.0030802,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0010664,
+              "mean_abs": 0.0001184,
+              "rel_l2": 0.0044972,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 1000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 1.4147,
+              "mean_abs": 0.0917092,
+              "rel_l2": 0.5205346,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.9366294,
+              "mean_abs": 0.0417656,
+              "rel_l2": 0.4896317,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.1450351,
+              "mean_abs": 0.0417843,
+              "rel_l2": 0.4884842,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 3.5657234,
+              "mean_abs": 0.1737106,
+              "rel_l2": 0.5198813,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.2850164,
+              "mean_abs": 0.0251041,
+              "rel_l2": 0.496833,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0084542,
+              "mean_abs": 0.0005317,
+              "rel_l2": 0.0028301,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.008382,
+              "mean_abs": 0.0003924,
+              "rel_l2": 0.0041436,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0064704,
+              "mean_abs": 0.0003923,
+              "rel_l2": 0.0041444,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0223908,
+              "mean_abs": 0.0011495,
+              "rel_l2": 0.0031697,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0013526,
+              "mean_abs": 0.0002155,
+              "rel_l2": 0.0037303,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0084542,
+              "mean_abs": 0.0005319,
+              "rel_l2": 0.0028309,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.008382,
+              "mean_abs": 0.0003921,
+              "rel_l2": 0.0041424,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0064704,
+              "mean_abs": 0.000392,
+              "rel_l2": 0.004141,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0223908,
+              "mean_abs": 0.0011495,
+              "rel_l2": 0.0031696,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0016194,
+              "mean_abs": 0.0002443,
+              "rel_l2": 0.0042056,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 5000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.1359777,
+              "mean_abs": 0.19666,
+              "rel_l2": 0.6630182,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.403459,
+              "mean_abs": 0.065375,
+              "rel_l2": 1.2339723,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.4078574,
+              "mean_abs": 0.0685417,
+              "rel_l2": 1.2314969,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 3.909091,
+              "mean_abs": 0.425607,
+              "rel_l2": 0.6624569,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3368303,
+              "mean_abs": 0.0418327,
+              "rel_l2": 1.2251397,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0198879,
+              "mean_abs": 0.0008593,
+              "rel_l2": 0.0030153,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.018265,
+              "mean_abs": 0.0004426,
+              "rel_l2": 0.0081248,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.013388,
+              "mean_abs": 0.0004502,
+              "rel_l2": 0.0081102,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0385823,
+              "mean_abs": 0.0018845,
+              "rel_l2": 0.0032617,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0029,
+              "mean_abs": 0.00029,
+              "rel_l2": 0.00794,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0198879,
+              "mean_abs": 0.0008591,
+              "rel_l2": 0.0030146,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.018265,
+              "mean_abs": 0.0004432,
+              "rel_l2": 0.0081436,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0149184,
+              "mean_abs": 0.000451,
+              "rel_l2": 0.0081339,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0385823,
+              "mean_abs": 0.0018836,
+              "rel_l2": 0.0032605,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0030611,
+              "mean_abs": 0.0001944,
+              "rel_l2": 0.0061324,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 10000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.4770341,
+              "mean_abs": 0.2215899,
+              "rel_l2": 0.7006802,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.8393748,
+              "mean_abs": 0.0687366,
+              "rel_l2": 2.3861843,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.6707952,
+              "mean_abs": 0.0730024,
+              "rel_l2": 2.3683465,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.1011143,
+              "mean_abs": 0.4929277,
+              "rel_l2": 0.7001748,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.4218555,
+              "mean_abs": 0.0451139,
+              "rel_l2": 2.4092093,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0442788,
+              "mean_abs": 0.0008412,
+              "rel_l2": 0.0029396,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0326413,
+              "mean_abs": 0.0003918,
+              "rel_l2": 0.0151159,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0206317,
+              "mean_abs": 0.0004132,
+              "rel_l2": 0.0151313,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0610151,
+              "mean_abs": 0.0019115,
+              "rel_l2": 0.0031899,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0044096,
+              "mean_abs": 0.0002785,
+              "rel_l2": 0.0152702,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0442788,
+              "mean_abs": 0.0008415,
+              "rel_l2": 0.0029405,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0286725,
+              "mean_abs": 0.000392,
+              "rel_l2": 0.0150949,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0191637,
+              "mean_abs": 0.0004134,
+              "rel_l2": 0.0151177,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0610151,
+              "mean_abs": 0.0019055,
+              "rel_l2": 0.00318,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.003879,
+              "mean_abs": 0.0001425,
+              "rel_l2": 0.011558,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 25000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.3818884,
+              "mean_abs": 0.2384419,
+              "rel_l2": 0.7274681,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.7621266,
+              "mean_abs": 0.0721053,
+              "rel_l2": 10.2471125,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.5077136,
+              "mean_abs": 0.0769668,
+              "rel_l2": 10.05472,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.3111434,
+              "mean_abs": 0.5323462,
+              "rel_l2": 0.7272373,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3775417,
+              "mean_abs": 0.0479517,
+              "rel_l2": 10.486345,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0384192,
+              "mean_abs": 0.0006563,
+              "rel_l2": 0.0021651,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.029503,
+              "mean_abs": 0.0001384,
+              "rel_l2": 0.0410664,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0218933,
+              "mean_abs": 0.0001593,
+              "rel_l2": 0.0403183,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0535467,
+              "mean_abs": 0.0014451,
+              "rel_l2": 0.0023544,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0041377,
+              "mean_abs": 0.0001098,
+              "rel_l2": 0.0413477,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0384192,
+              "mean_abs": 0.000656,
+              "rel_l2": 0.0021627,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.029503,
+              "mean_abs": 0.0001387,
+              "rel_l2": 0.0411071,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0218933,
+              "mean_abs": 0.0001596,
+              "rel_l2": 0.0403942,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.051958,
+              "mean_abs": 0.0014368,
+              "rel_l2": 0.0023346,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0041377,
+              "mean_abs": 5.68e-05,
+              "rel_l2": 0.0335971,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 50000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.3818884,
+              "mean_abs": 0.2403234,
+              "rel_l2": 0.7304237,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.7621267,
+              "mean_abs": 0.0729738,
+              "rel_l2": 136.8784692,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.5078125,
+              "mean_abs": 0.0780156,
+              "rel_l2": 132.979187,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.3089628,
+              "mean_abs": 0.5368693,
+              "rel_l2": 0.7301983,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3775621,
+              "mean_abs": 0.0486674,
+              "rel_l2": 137.7429153,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0107682,
+              "mean_abs": 0.0005764,
+              "rel_l2": 0.0017201,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.007481,
+              "mean_abs": 3.03e-05,
+              "rel_l2": 0.182827,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0067766,
+              "mean_abs": 3.32e-05,
+              "rel_l2": 0.1787391,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0389516,
+              "mean_abs": 0.0013625,
+              "rel_l2": 0.0023045,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0013399,
+              "mean_abs": 2.3e-05,
+              "rel_l2": 0.1816707,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0107682,
+              "mean_abs": 0.0005764,
+              "rel_l2": 0.00172,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0073442,
+              "mean_abs": 3.01e-05,
+              "rel_l2": 0.1798352,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0062606,
+              "mean_abs": 3.3e-05,
+              "rel_l2": 0.175909,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0235977,
+              "mean_abs": 0.0011821,
+              "rel_l2": 0.0017783,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0008014,
+              "mean_abs": 5.9e-06,
+              "rel_l2": 0.068366,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 100000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.3857946,
+              "mean_abs": 0.2404125,
+              "rel_l2": 0.7305501,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.7621267,
+              "mean_abs": 0.0730246,
+              "rel_l2": 27363.8480242,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.5078125,
+              "mean_abs": 0.0780891,
+              "rel_l2": 26470.5829394,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.3089423,
+              "mean_abs": 0.5370748,
+              "rel_l2": 0.7303261,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3775621,
+              "mean_abs": 0.0487177,
+              "rel_l2": 27133.519651,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005622,
+              "rel_l2": 0.0016617,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0004527,
+              "mean_abs": 3e-07,
+              "rel_l2": 0.7325883,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0003928,
+              "mean_abs": 3e-07,
+              "rel_l2": 0.7238466,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0455484,
+              "mean_abs": 0.002345,
+              "rel_l2": 0.0041733,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 8.8e-05,
+              "mean_abs": 2e-07,
+              "rel_l2": 0.7226207,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005622,
+              "rel_l2": 0.0016617,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 0.0004517,
+              "mean_abs": 3e-07,
+              "rel_l2": 0.7324448,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 0.0003926,
+              "mean_abs": 3e-07,
+              "rel_l2": 0.7236871,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0154543,
+              "mean_abs": 0.0011244,
+              "rel_l2": 0.0016621,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 1.23e-05,
+              "mean_abs": 0.0,
+              "rel_l2": 0.1441217,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 250000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.6411853,
+              "mean_abs": 0.2403967,
+              "rel_l2": 0.7303456,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.7462517,
+              "mean_abs": 0.0720288,
+              "rel_l2": 117899144184.73888,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.515625,
+              "mean_abs": 0.0770967,
+              "rel_l2": 115975801678.85611,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.7977157,
+              "mean_abs": 0.5369657,
+              "rel_l2": 0.7299407,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3996634,
+              "mean_abs": 0.048058,
+              "rel_l2": 117597069084.77327,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005621,
+              "rel_l2": 0.0016616,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 8e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 42773.4741126,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1e-06,
+              "mean_abs": 0.0,
+              "rel_l2": 42059.5322877,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.1067715,
+              "mean_abs": 0.0042777,
+              "rel_l2": 0.008731,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 1e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 42047.1876928,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005621,
+              "rel_l2": 0.0016616,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 8e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 42585.5873933,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1e-06,
+              "mean_abs": 0.0,
+              "rel_l2": 41873.6883208,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0154543,
+              "mean_abs": 0.0011244,
+              "rel_l2": 0.0016621,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0,
+              "mean_abs": 0.0,
+              "rel_l2": 0.9566273,
+              "finite": true
+            }
+          }
+        }
+      },
+      {
+        "lambda_C_T": 1000000.0,
+        "T": 2048,
+        "schemes": {
+          "single_bf16_centered_2ch": {
+            "out": {
+              "max_abs": 2.6411853,
+              "mean_abs": 0.240367,
+              "rel_l2": 0.7301292,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 1.7462517,
+              "mean_abs": 0.0720575,
+              "rel_l2": 124353302001953.12,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1.515625,
+              "mean_abs": 0.0771247,
+              "rel_l2": 124826255798339.84,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 4.7352157,
+              "mean_abs": 0.536857,
+              "rel_l2": 0.7297072,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.3996634,
+              "mean_abs": 0.0480684,
+              "rel_l2": 6328071594238.281,
+              "finite": true
+            }
+          },
+          "dekker_key_only_2ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005621,
+              "rel_l2": 0.0016616,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 9e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 45867764.1290706,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1e-06,
+              "mean_abs": 0.0,
+              "rel_l2": 46012883.1036855,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.4644952,
+              "mean_abs": 0.0178504,
+              "rel_l2": 0.0381416,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 1e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 2299888.3650871,
+              "finite": true
+            }
+          },
+          "dekker_centered_4ch": {
+            "out": {
+              "max_abs": 0.0078056,
+              "mean_abs": 0.0005621,
+              "rel_l2": 0.0016616,
+              "finite": true
+            },
+            "dq": {
+              "max_abs": 8e-07,
+              "mean_abs": 0.0,
+              "rel_l2": 44903456.0006112,
+              "finite": true
+            },
+            "dk": {
+              "max_abs": 1e-06,
+              "mean_abs": 0.0,
+              "rel_l2": 45056196.5408269,
+              "finite": true
+            },
+            "dv": {
+              "max_abs": 0.0154543,
+              "mean_abs": 0.0011244,
+              "rel_l2": 0.0016621,
+              "finite": true
+            },
+            "dc": {
+              "max_abs": 0.0,
+              "mean_abs": 0.0,
+              "rel_l2": 0.0,
+              "finite": true
+            }
+          }
+        }
+      }
+    ],
+    "live_64k_fa3": {
+      "T": 65536,
+      "tail_queries_verified_exact_fp64": 512,
+      "lam_per_head": [
+        0.0005000000237487257,
+        0.014999999664723873,
+        0.07999999821186066,
+        0.30000001192092896
+      ],
+      "lambda_C_T_per_head": [
+        16.36,
+        490.5,
+        2620.59,
+        9855.59
+      ],
+      "schemes": {
+        "single_bf16_centered_2ch": {
+          "fwd_ms": 14.13,
+          "bwd_ms": 35.95,
+          "peak_vram_gb": 5.583,
+          "out_all_finite": true,
+          "grads_all_finite": true,
+          "tail_exact_fp64_all_heads": {
+            "max_abs": 1.395977,
+            "mean_abs": 0.0457787,
+            "rel_l2": 0.9449237,
+            "finite": true
+          },
+          "tail_exact_fp64_per_head": {
+            "h0_lamCT_16.4": {
+              "max_abs": 0.0005399,
+              "mean_abs": 0.0001057,
+              "rel_l2": 0.0215543,
+              "finite": true
+            },
+            "h1_lamCT_490.5": {
+              "max_abs": 0.1351333,
+              "mean_abs": 0.014479,
+              "rel_l2": 0.5439937,
+              "finite": true
+            },
+            "h2_lamCT_2620.6": {
+              "max_abs": 1.1059537,
+              "mean_abs": 0.0557794,
+              "rel_l2": 0.9554483,
+              "finite": true
+            },
+            "h3_lamCT_9855.6": {
+              "max_abs": 1.395977,
+              "mean_abs": 0.1127508,
+              "rel_l2": 0.960018,
+              "finite": true
+            }
+          }
+        },
+        "dekker_key_only_2ch": {
+          "fwd_ms": 13.69,
+          "bwd_ms": 35.15,
+          "peak_vram_gb": 5.942,
+          "out_all_finite": true,
+          "grads_all_finite": true,
+          "tail_exact_fp64_all_heads": {
+            "max_abs": 0.0340938,
+            "mean_abs": 0.0009075,
+            "rel_l2": 0.0260479,
+            "finite": true
+          },
+          "tail_exact_fp64_per_head": {
+            "h0_lamCT_16.4": {
+              "max_abs": 0.0001036,
+              "mean_abs": 1.27e-05,
+              "rel_l2": 0.0026031,
+              "finite": true
+            },
+            "h1_lamCT_490.5": {
+              "max_abs": 0.0005275,
+              "mean_abs": 7.46e-05,
+              "rel_l2": 0.0027162,
+              "finite": true
+            },
+            "h2_lamCT_2620.6": {
+              "max_abs": 0.0048571,
+              "mean_abs": 0.0004878,
+              "rel_l2": 0.0083883,
+              "finite": true
+            },
+            "h3_lamCT_9855.6": {
+              "max_abs": 0.0340938,
+              "mean_abs": 0.0030548,
+              "rel_l2": 0.029776,
+              "finite": true
+            }
+          }
+        },
+        "dekker_centered_4ch": {
+          "fwd_ms": 13.72,
+          "bwd_ms": 34.48,
+          "peak_vram_gb": 5.941,
+          "out_all_finite": true,
+          "grads_all_finite": true,
+          "tail_exact_fp64_all_heads": {
+            "max_abs": 0.0340938,
+            "mean_abs": 0.0009071,
+            "rel_l2": 0.0260342,
+            "finite": true
+          },
+          "tail_exact_fp64_per_head": {
+            "h0_lamCT_16.4": {
+              "max_abs": 0.0001036,
+              "mean_abs": 1.27e-05,
+              "rel_l2": 0.0026039,
+              "finite": true
+            },
+            "h1_lamCT_490.5": {
+              "max_abs": 0.0005275,
+              "mean_abs": 7.46e-05,
+              "rel_l2": 0.0027183,
+              "finite": true
+            },
+            "h2_lamCT_2620.6": {
+              "max_abs": 0.0048571,
+              "mean_abs": 0.0004883,
+              "rel_l2": 0.008396,
+              "finite": true
+            },
+            "h3_lamCT_9855.6": {
+              "max_abs": 0.0340938,
+              "mean_abs": 0.0030527,
+              "rel_l2": 0.0297594,
+              "finite": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "wall_sec": 4.74,
+  "estimated_usd": 0.006
+}

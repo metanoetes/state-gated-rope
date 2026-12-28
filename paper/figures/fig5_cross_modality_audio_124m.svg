@@ -102,7 +102,7 @@
 <text x="616.6" y="298.5" font-size="9" font-weight="700" fill="#115e59" text-anchor="middle">0.00×</text>
 <text x="616.6" y="320" font-size="8.6" font-weight="600" fill="#374151" text-anchor="middle">Arm 8</text>
 <text x="616.6" y="331" font-size="8.3" fill="#6b7280" text-anchor="middle">NoPE</text>
-<text x="523.0" y="366" font-size="9.8" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6 freezes 98% of noise ticks; FoX blows up 4.6×</text>
+<text x="523.0" y="366" font-size="8.7" font-weight="600" fill="#0f766e" text-anchor="middle">Arm 6: 1.01× net (90.6% noise-frame drop); FoX: 4.6×</text>
 <text x="684" y="27" font-size="12.5" font-weight="700" fill="#111827">C. T=8k Speaker Resumption (48 Trials)</text>
 <rect x="702" y="56" width="238" height="250" fill="#fafafa" stroke="#d1d5db"/>
 <line x1="702" y1="275.5" x2="940" y2="275.5" stroke="#9ca3af" stroke-dasharray="3,3"/>

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#ffffff;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#334155"/>
+  </marker>
+  <marker id="arrTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0f766e"/>
+  </marker>
+  <marker id="arrRust" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#b45309"/>
+  </marker>
+</defs>
+<rect x="10" y="10" width="568" height="370" rx="8" fill="#fafbfc" stroke="#d1d5db" stroke-width="1"/>
+<rect x="590" y="10" width="360" height="370" rx="8" fill="#fafbfc" stroke="#d1d5db" stroke-width="1"/>
+<text x="26" y="34" font-size="13.5" font-weight="700" fill="#0f172a">A. Helical State-Gated RoPE in Unmodified FlashAttention-3</text>
+<text x="26" y="50" font-size="10.2" fill="#475569">Single-pass Triton pre/post ops around stock is_causal=True SDPA (immutable write-once KV cache)</text>
+<rect x="26" y="152" width="72" height="58" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="62" y="177" font-size="11.5" font-weight="700" fill="#0f172a" text-anchor="middle">Input x<tspan dy="3" font-size="8.2">t</tspan></text>
+<text x="62" y="195" font-size="9.5" fill="#475569" text-anchor="middle">(B, T, d)</text>
+<rect x="128" y="68" width="176" height="82" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.6"/>
+<text x="216" y="86" font-size="11" font-weight="700" fill="#0f766e" text-anchor="middle">Causal Semantic Clock</text>
+<text x="216" y="103" font-size="9.6" fill="#115e59" text-anchor="middle">L0–L1: EMA cosine novelty g<tspan dy="2.5" font-size="7.4">t</tspan></text>
+<text x="216" y="119" font-size="9.6" fill="#115e59" text-anchor="middle">L2+: O(1) linear / role-split g<tspan dy="2.5" font-size="7.4">t</tspan></text>
+<text x="216" y="138" font-size="10.2" font-weight="700" fill="#0f172a" text-anchor="middle">C<tspan dy="2.5" font-size="7.6">m,h</tspan><tspan dy="-2.5"> = Σ</tspan><tspan dy="2.5" font-size="7.6">t≤m</tspan><tspan dy="-2.5"> g</tspan><tspan dy="2.5" font-size="7.6">t,h</tspan><tspan dy="-2.5">  (fp32)</tspan></text>
+<rect x="128" y="218" width="176" height="64" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="216" y="239" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">Compact QKV Projection</text>
+<text x="216" y="255" font-size="9.5" fill="#475569" text-anchor="middle">Q[0:D−4], K[0:D−4], V[0:D]</text>
+<text x="216" y="270" font-size="9.2" fill="#64748b" text-anchor="middle">Zero dead weights; fused W<tspan dy="2.5" font-size="7.2">qkvu</tspan></text>
+<path d="M 98 168 L 114 168 L 114 109 L 125 109" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrTeal)"/>
+<path d="M 98 194 L 114 194 L 114 250 L 125 250" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="334" y="124" width="224" height="128" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6"/>
+<text x="446" y="142" font-size="11" font-weight="700" fill="#0f766e" text-anchor="middle">Triton Fused Q/K/V + Dekker Pack</text>
+<text x="446" y="160" font-size="9.4" fill="#0f172a" text-anchor="middle">q̃ = [√(D/(D−4)) R(+Φ<tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2">)q, −z</tspan><tspan dy="2" font-size="7.2">hi</tspan><tspan dy="-2">, s, −z</tspan><tspan dy="2" font-size="7.2">lo</tspan><tspan dy="-2">, s]</tspan></text>
+<text x="446" y="177" font-size="9.4" fill="#0f172a" text-anchor="middle">k̃ = [R(+Φ<tspan dy="2" font-size="7.2">n</tspan><tspan dy="-2">)k,  s, +z</tspan><tspan dy="2" font-size="7.2">hi</tspan><tspan dy="-2">, s, +z</tspan><tspan dy="2" font-size="7.2">lo</tspan><tspan dy="-2">]</tspan></text>
+<text x="446" y="194" font-size="9.4" fill="#0f172a" text-anchor="middle">ṽ = R(−Φ<tspan dy="2" font-size="7.2">n</tspan><tspan dy="-2">) v    (all D value channels)</tspan></text>
+<rect x="346" y="206" width="200" height="36" rx="4" fill="#ffffff" stroke="#99f6e4" stroke-width="1"/>
+<text x="446" y="220" font-size="9.0" font-weight="600" fill="#115e59" text-anchor="middle">14-bit Dekker bf16 (60+4 / 124+4):</text>
+<text x="446" y="235" font-size="9.0" fill="#334155" text-anchor="middle">⟨q̃<tspan dy="2" font-size="7">m</tspan><tspan dy="-2">, k̃</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">⟩/√D = a</tspan><tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> − λ</tspan><tspan dy="2" font-size="7">h</tspan><tspan dy="-2">(C</tspan><tspan dy="2" font-size="7">m</tspan><tspan dy="-2"> − C</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">)</tspan></text>
+<path d="M 304 109 L 319 109 L 319 160 L 331 160" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrTeal)"/>
+<path d="M 304 250 L 319 250 L 319 216 L 331 216" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="26" y="302" width="212" height="62" rx="6" fill="#0f172a" stroke="#0f172a" stroke-width="1.5"/>
+<text x="132" y="323" font-size="11.2" font-weight="700" fill="#ffffff" text-anchor="middle">Unmodified FlashAttention-3</text>
+<text x="132" y="339" font-size="9.4" fill="#cbd5e1" text-anchor="middle">SDPA(q̃, k̃, ṽ, is_causal=True)</text>
+<text x="132" y="355" font-size="9.0" fill="#5eead4" text-anchor="middle">Immutable write-once KV cache (k̃<tspan dy="2" font-size="7">n</tspan><tspan dy="-2">, ṽ</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">)</tspan></text>
+<rect x="268" y="302" width="166" height="62" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.6"/>
+<text x="351" y="321" font-size="10.8" font-weight="700" fill="#0f766e" text-anchor="middle">Output Transport</text>
+<text x="351" y="338" font-size="9.6" font-weight="600" fill="#0f172a" text-anchor="middle">o<tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2"> = R(+Φ</tspan><tspan dy="2" font-size="7.2">m</tspan><tspan dy="-2">) Σ α</tspan><tspan dy="2" font-size="7.2">mn</tspan><tspan dy="-2"> ṽ</tspan><tspan dy="2" font-size="7.2">n</tspan></text>
+<text x="351" y="355" font-size="9.0" fill="#115e59" text-anchor="middle">= Σ α<tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> R(Φ</tspan><tspan dy="2" font-size="7">m</tspan><tspan dy="-2"> − Φ</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">) v</tspan><tspan dy="2" font-size="7">n</tspan></text>
+<rect x="460" y="302" width="98" height="62" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="509" y="322" font-size="10.8" font-weight="700" fill="#0f172a" text-anchor="middle">W<tspan dy="2.5" font-size="7.5">O</tspan><tspan dy="-2.5"> Output</tspan></text>
+<text x="509" y="339" font-size="9.4" fill="#0f766e" font-weight="600" text-anchor="middle">Damped Helix</text>
+<text x="509" y="356" font-size="9.2" fill="#475569" text-anchor="middle">e<tspan dy="-3.5" font-size="7.2">(−λ+iθ)ΔC</tspan></text>
+<path d="M 446 252 L 446 291 L 132 291 L 132 299" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="238" y1="333" x2="265" y2="333" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>
+<line x1="434" y1="333" x2="457" y2="333" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arrTeal)"/>
+<path d="M 216 68 L 216 58 L 568 58 L 568 286 L 351 286 L 351 299" fill="none" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrTeal)"/>
+<text x="415" y="70" font-size="8.8" font-weight="600" fill="#0f766e" text-anchor="middle">shared clock C<tspan dy="2" font-size="6.8">m,h</tspan></text>
+<text x="606" y="34" font-size="13.5" font-weight="700" fill="#0f172a">B. Far-Mass vs. Pause Tension (Prop. 2)</text>
+<text x="606" y="50" font-size="10.0" fill="#475569">Why one clock floor cannot both freeze pauses &amp; bound far mass</text>
+<rect x="606" y="64" width="328" height="68" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.4"/>
+<text x="770" y="81" font-size="10.0" font-weight="700" fill="#92400e" text-anchor="middle">Prop. 2: Uniform Far-Mass Tail Bound (|a<tspan dy="2" font-size="7.2">mn</tspan><tspan dy="-2">| ≤ B)</tspan></text>
+<text x="770" y="102" font-size="9.6" font-weight="600" fill="#0f172a" text-anchor="middle">g<tspan dy="2" font-size="7">t</tspan><tspan dy="-2"> ≥ ε &gt; 0 ⇒ Σ</tspan><tspan dy="2" font-size="7">n≤m−L</tspan><tspan dy="-2"> α</tspan><tspan dy="2" font-size="7">mn</tspan><tspan dy="-2"> ≤ e</tspan><tspan dy="-3.5" font-size="7">2B</tspan><tspan dy="3.5"> · e</tspan><tspan dy="-3.5" font-size="7">−λεL</tspan><tspan dy="3.5"> / (1 − e</tspan><tspan dy="-3.5" font-size="7">−λε</tspan><tspan dy="3.5">)</tspan></text>
+<text x="770" y="121" font-size="9.1" fill="#78350f" text-anchor="middle">As ε → 0 (paused clock), token-distance tail control vanishes</text>
+<rect x="606" y="145" width="328" height="98" rx="6" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.5"/>
+<text x="618" y="164" font-size="10.8" font-weight="700" fill="#0f766e">1. Vault Heads (hk = 0; ε<tspan dy="2" font-size="7.5">0</tspan><tspan dy="-2"> = 0, λ</tspan><tspan dy="2" font-size="7.5">0</tspan><tspan dy="-2"> ≈ 5×10</tspan><tspan dy="-3.5" font-size="7.5">−4</tspan><tspan dy="3.5">)</tspan></text>
+<text x="618" y="180" font-size="9.3" fill="#334155">Pauses across boilerplate / noisy silence → preserves untouched</text>
+<text x="618" y="193" font-size="9.3" fill="#334155">early facts &amp; speaker identity across 16k–64k (or pure NoPE).</text>
+<rect x="618" y="202" width="304" height="31" rx="4" fill="#ffffff" stroke="#a7f3d0"/>
+<polyline fill="none" stroke="#0f766e" stroke-width="2.2" points="628,226 662,226 670,218 752,218 760,211 852,211 860,207 912,207"/>
+<text x="712" y="214" font-size="8.3" fill="#0f766e" text-anchor="middle">pause / filler (ΔC ≈ 0)</text>
+<text x="808" y="227" font-size="8.3" fill="#0f766e" text-anchor="middle">event jump</text>
+<rect x="606" y="255" width="328" height="110" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="618" y="274" font-size="10.8" font-weight="700" fill="#1d4ed8">2. Discourse &amp; Ruler Heads (ε &gt; 0, λ ∈ [.015, .08])</text>
+<text x="618" y="290" font-size="9.3" fill="#334155">Positive floor guarantees Prop. 2 exponential far-mass decay:</text>
+<text x="618" y="303" font-size="9.3" fill="#334155">prevents 16× phase aliasing, evicts stale keys, counts indents.</text>
+<rect x="618" y="312" width="304" height="44" rx="4" fill="#ffffff" stroke="#bfdbfe"/>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.0" points="628,350 658,345 688,340 718,335 748,331 778,327 808,324 838,322 868,321 912,320"/>
+<polyline fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="3,2" points="628,324 658,330 688,337 718,342 748,346 778,349 808,350 838,351 868,352 912,352"/>
+<text x="720" y="322" font-size="8.2" fill="#1d4ed8" font-weight="600">clock C(t) rises (g ≥ ε)</text>
+<text x="822" y="346" font-size="8.2" fill="#b45309" font-weight="600">exp(−λΔC) tail → 0</text>
+</svg>
