@@ -221,4 +221,12 @@ Tianzhu Ye, Li~Dong, Yuqing Xia, Yutao Sun, Yi~Zhu, Gao Huang, and Furu Wei.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2025.
 
+\bibitem{zheng2024dape}
+Chuanyang Zheng, Yihang Gao, Han Shi, Minbin Huang, Jingyao Li, Jing Xiong,
+  Xiaozhe Ren, Michael~K. Ng, Xin Jiang, Zhenguo Li, and Yu~Li.
+\newblock {DAPE}: Data-adaptive positional encoding for length extrapolation.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2024.
+\newblock arXiv:2405.14722.
+
 \end{thebibliography}
