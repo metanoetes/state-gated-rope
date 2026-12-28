@@ -1579,7 +1579,14 @@ def flash_spiral_sdpa_in_place_64_fused(
     cum_clock_f32: torch.Tensor,
     lambdas_f32: torch.Tensor,
 ) -> torch.Tensor:
-    """Native `d_head = 64` Hopper cuDNN FA3 helical SDPA with fused register-trig rotary."""
+    """Deprecated legacy v0.2 `d_head = 64` helical SDPA helper (superseded by `_fused_qkv_62_2_fwd_op` / `_fused_qkv_dekker_60_4_fwd_op`)."""
+    import warnings
+
+    warnings.warn(
+        "flash_spiral_sdpa_in_place_64_fused is deprecated; use _fused_qkv_62_2_fwd_op or _fused_qkv_dekker_60_4_fwd_op.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     _, H, _, D = q.shape
     D_rot = D - 2
     scale_fix = math.sqrt(D / D_rot)

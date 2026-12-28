@@ -464,6 +464,36 @@ def test_irope_3to1_and_124m_vault_mscale_kv_equivalence() -> None:
         assert torch.isfinite(lg_h1).all()
 
 
+def test_bf16_tc_chunked_ema_scan_precision_and_grad() -> None:
+    """Verify H100 bf16-TC two-level chunked EMA scan matches exact fp32 chunked scan (fwd + bwd)."""
+    from bpe_124m import _chunked_ema_prev_scan_bf16_tc
+
+    torch.manual_seed(20261228)
+    for T in (129, 257, 513):
+        u_ref = torch.randn(2, 4, T, 32, dtype=torch.float32, requires_grad=True)
+        g_ref = torch.tensor([0.20, 0.55, 0.85, 0.94], dtype=torch.float32, requires_grad=True)
+        s_ref, last_ref = chunked_ema_prev_scan(u_ref, g_ref, chunk_size=128)
+        w_s = torch.randn_like(s_ref)
+        w_l = torch.randn_like(last_ref)
+        ((s_ref * w_s).sum() + (last_ref * w_l).sum()).backward()
+
+        u_bf = u_ref.detach().clone().requires_grad_(True)
+        g_bf = g_ref.detach().clone().requires_grad_(True)
+        s_bf, last_bf = _chunked_ema_prev_scan_bf16_tc(u_bf, g_bf, chunk_size=128)
+        ((s_bf * w_s).sum() + (last_bf * w_l).sum()).backward()
+
+        for name, a, b in (
+            ("s_prev", s_bf, s_ref),
+            ("last_state", last_bf, last_ref),
+            ("grad_u", u_bf.grad, u_ref.grad),
+            ("grad_gamma", g_bf.grad, g_ref.grad),
+        ):
+            assert torch.isfinite(a).all(), f"Non-finite {name} at T={T}"
+            rel_l2 = (a.float() - b.float()).norm().item() / max(b.float().norm().item(), 1e-12)
+            assert rel_l2 < 0.015, f"bf16-TC EMA {name} drift too large at T={T}: rel_l2={rel_l2:.5f}"
+
+
+
 
 
 

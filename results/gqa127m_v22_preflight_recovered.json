@@ -1,0 +1,520 @@
+{
+  "wall_sec": 246.73,
+  "estimated_usd": 0.295,
+  "checkpoint_hashes": {
+    "checkpoints_gqa_v22_preflight": [
+      {
+        "file": "split_ema2_hybrid_vault_gqa_seed0.pt",
+        "size_bytes": 357136160,
+        "sha256": "e95de839003e9afe20661a8c43b42fb98a511c12a6a74a8995a1d4fe6438d15d"
+      },
+      {
+        "file": "split_ema2_jacobian_gqa_seed0.pt",
+        "size_bytes": 357082604,
+        "sha256": "5d4b03362a550be68fc438d56ec0bfdfa93be61c012fbe27ff1b2e7432f1beb8"
+      },
+      {
+        "file": "split_ema2_linear_gqa_seed0.pt",
+        "size_bytes": 357082450,
+        "sha256": "e6a806ddabd92102642f85a209d68086a3eb5dc89ba8e396a9d0cf504e96c28a"
+      },
+      {
+        "file": "standard_gqa_rope_seed0.pt",
+        "size_bytes": 357092186,
+        "sha256": "b3d1a1193916ec8949f5a23edc66edb0e27f258f362294ba6a15265aa72f7485"
+      }
+    ],
+    "checkpoints_124m": [
+      {
+        "file": "fixed_spiral_62_2_124m_7630steps_s0.pt",
+        "size_bytes": 324472842,
+        "sha256": "04ec7de98bd52199a3e159e7bdda1e1d6d4be435eeb0555174f736a494c99f9c"
+      },
+      {
+        "file": "fox_dekker_scalar_124m_7630steps_s0.pt",
+        "size_bytes": 324476918,
+        "sha256": "0281c1d2cacb34f23ae8b9357c27a5b882aaa2db73646feaacf19ede59c8c20a"
+      },
+      {
+        "file": "hybrid_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324493294,
+        "sha256": "11941327b0e2ee64dece321d3e91e235880b22ff6f3cd134e3fed75bcb111e86"
+      },
+      {
+        "file": "irope_3to1_124m_7630steps_s0.pt",
+        "size_bytes": 324468391,
+        "sha256": "66efcddcf2b8d7b873ec43869e605323a8a025b09980d6301d6cd2515a2eab68"
+      },
+      {
+        "file": "split_ema2_rolesplit_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324446301,
+        "sha256": "908e4690d1d534b28ca1504b425ae3746f0e68257d8d1636a4e99c133a407910"
+      },
+      {
+        "file": "split_ema2_rolesplit_60_4_124m_7630steps_s1.pt",
+        "size_bytes": 324446301,
+        "sha256": "3a7741391afb5fe9e0c037ecff6eb22e5f46bf6a5591cd394d4f8a95a7add0b2"
+      },
+      {
+        "file": "split_ema2_rolesplit_60_4_124m_7630steps_s2.pt",
+        "size_bytes": 324446301,
+        "sha256": "c35fac66172bcc0caa4bf23cb22127825bf78de537b0e704026b42731d5ce187"
+      },
+      {
+        "file": "split_ema2_unary10_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324448698,
+        "sha256": "94e46677eef95bb3819a94568fc88b1236d5b00b97f7d49d646bf5dd799e24ad"
+      },
+      {
+        "file": "standard_rope_124m_7630steps_s0.pt",
+        "size_bytes": 324468634,
+        "sha256": "cfdc4e9942e60d297148533aba754da075c8b4b29a633d8ccc426e26965926ed"
+      },
+      {
+        "file": "unary_spiral_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324481696,
+        "sha256": "396a9b8c404661f706189dff274245e515a23e45a7397ab052d2eb08d98e26d8"
+      },
+      {
+        "file": "v21_floor_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324489489,
+        "sha256": "e0fd186358a62bec51e14d42c051857db8510558b5006623f789c9ac69fca184"
+      },
+      {
+        "file": "v21_rolesplit_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324490053,
+        "sha256": "06d87aee46c7ff5a3769020060592ae4445507b0558a1dd7fb48654be002db56"
+      },
+      {
+        "file": "v2_spiral_62_2_124m_7630steps_s0.pt",
+        "size_bytes": 324484514,
+        "sha256": "0e11b1f0001162a19e9543f8aa189381db068cf3cef2e94a6fa76226733d83da"
+      },
+      {
+        "file": "v2_spiral_dekker_60_4_124m_7630steps_s0.pt",
+        "size_bytes": 324485481,
+        "sha256": "b622a26e2c31d45ffbca8a646c174ce7f97c67016ca3088d0e728be17f17b832"
+      }
+    ]
+  },
+  "recovered_arms": {
+    "split_ema2_hybrid_vault_gqa": {
+      "meta": {
+        "file": "split_ema2_hybrid_vault_gqa_seed0.pt",
+        "arm": "split_ema2_hybrid_vault_gqa",
+        "seed": 0,
+        "params_logged": 127044668,
+        "completed_steps": null,
+        "tokens_trained": null,
+        "layer_dffs": [
+          2064,
+          2064,
+          2064,
+          2064,
+          2048,
+          2048,
+          2048,
+          2048
+        ],
+        "cfg": {
+          "vocab_size": 50304,
+          "d_model": 1024,
+          "n_heads": 8,
+          "n_kv_heads": 4,
+          "n_layers": 8,
+          "base_d_ff": 2048,
+          "d_gate": 32,
+          "rope_base": 500000.0,
+          "param_match": true
+        },
+        "top_keys": [
+          "arm",
+          "seed",
+          "params",
+          "layer_dffs",
+          "cfg",
+          "train_tps_1k",
+          "loss_curve"
+        ],
+        "loader": "AudioCodecTransformer(split_ema2_nope_vault_audio, strict=True)",
+        "params_loaded": 127044668
+      },
+      "sha256": {
+        "file": "split_ema2_hybrid_vault_gqa_seed0.pt",
+        "size_bytes": 357136160,
+        "sha256": "e95de839003e9afe20661a8c43b42fb98a511c12a6a74a8995a1d4fe6438d15d"
+      },
+      "combined_85_15_nll": 3.3668,
+      "fineweb_5m": {
+        "nll_nats": 3.649,
+        "ppl": 38.436,
+        "n_tokens": 4999168
+      },
+      "python_2m": {
+        "code_all_nll": 1.7676,
+        "code_all_ppl": 5.857,
+        "code_first_tok_indent8_nll": 3.1238,
+        "code_first_tok_indent8_tokens": 41053,
+        "code_first_tok_indent12_nll": 3.2299,
+        "code_first_tok_indent12_tokens": 17242,
+        "code_after_rep4_bpe_nll": 0.5107,
+        "code_after_rep8_bpe_nll": 0.487,
+        "code_total_tokens": 1843200
+      },
+      "wikitext103": {
+        "nll_nats": 4.3013,
+        "ppl": 73.797,
+        "n_tokens": 285696
+      },
+      "lambada": {
+        "lambada_acc": 0.1556,
+        "lambada_ppl": 231.16
+      },
+      "doc16k_n64_raw": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.6388,
+          3.6114,
+          3.655,
+          3.5755
+        ],
+        "quarter_se_nats": [
+          0.0467,
+          0.0448,
+          0.0496,
+          0.0533
+        ],
+        "q4_ppl": 35.71,
+        "all_mean_nats": 3.6202
+      },
+      "doc16k_n64_vault_mscale": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.6382,
+          3.6087,
+          3.6495,
+          3.5702
+        ],
+        "quarter_se_nats": [
+          0.0467,
+          0.045,
+          0.05,
+          0.054
+        ],
+        "q4_ppl": 35.52,
+        "all_mean_nats": 3.6166
+      },
+      "eval_sec": 57.66
+    },
+    "split_ema2_jacobian_gqa": {
+      "meta": {
+        "file": "split_ema2_jacobian_gqa_seed0.pt",
+        "arm": "split_ema2_jacobian_gqa",
+        "seed": 0,
+        "params_logged": 127018062,
+        "completed_steps": 1908,
+        "tokens_trained": 500170752,
+        "layer_dffs": [
+          2064,
+          2064,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048
+        ],
+        "cfg": {
+          "vocab_size": 50304,
+          "d_model": 1024,
+          "n_heads": 8,
+          "n_kv_heads": 4,
+          "n_layers": 8,
+          "base_d_ff": 2048,
+          "d_gate": 32,
+          "rope_base": 500000.0,
+          "param_match": true,
+          "enable_jacobian": true,
+          "jacobian_eps": 0.0001,
+          "jacobian_beta": 0.0,
+          "jacobian_ruler_zero": true
+        },
+        "top_keys": [
+          "arm",
+          "seed",
+          "params",
+          "layer_dffs",
+          "completed_steps",
+          "tokens_trained",
+          "cfg"
+        ],
+        "loader": "GQAScaleTransformer(split_ema2_linear_gqa)",
+        "params_loaded": 127018062
+      },
+      "sha256": {
+        "file": "split_ema2_jacobian_gqa_seed0.pt",
+        "size_bytes": 357082604,
+        "sha256": "5d4b03362a550be68fc438d56ec0bfdfa93be61c012fbe27ff1b2e7432f1beb8"
+      },
+      "combined_85_15_nll": 3.3702,
+      "fineweb_5m": {
+        "nll_nats": 3.6545,
+        "ppl": 38.65,
+        "n_tokens": 4999168
+      },
+      "python_2m": {
+        "code_all_nll": 1.7594,
+        "code_all_ppl": 5.809,
+        "code_first_tok_indent8_nll": 3.0472,
+        "code_first_tok_indent8_tokens": 41053,
+        "code_first_tok_indent12_nll": 3.1433,
+        "code_first_tok_indent12_tokens": 17242,
+        "code_after_rep4_bpe_nll": 0.5044,
+        "code_after_rep8_bpe_nll": 0.4783,
+        "code_total_tokens": 1843200
+      },
+      "wikitext103": {
+        "nll_nats": 4.3201,
+        "ppl": 75.193,
+        "n_tokens": 285696
+      },
+      "lambada": {
+        "lambada_acc": 0.1651,
+        "lambada_ppl": 232.958
+      },
+      "doc16k_n64_raw": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.6535,
+          3.6385,
+          3.6915,
+          3.6112
+        ],
+        "quarter_se_nats": [
+          0.0463,
+          0.0442,
+          0.0484,
+          0.0534
+        ],
+        "q4_ppl": 37.01,
+        "all_mean_nats": 3.6487
+      },
+      "doc16k_n64_vault_mscale": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.655,
+          3.6394,
+          3.6853,
+          3.6048
+        ],
+        "quarter_se_nats": [
+          0.0466,
+          0.045,
+          0.0497,
+          0.0548
+        ],
+        "q4_ppl": 36.77,
+        "all_mean_nats": 3.6461
+      },
+      "eval_sec": 52.51
+    },
+    "split_ema2_linear_gqa": {
+      "meta": {
+        "file": "split_ema2_linear_gqa_seed0.pt",
+        "arm": "split_ema2_linear_gqa",
+        "seed": 0,
+        "params_logged": 127018062,
+        "completed_steps": null,
+        "tokens_trained": null,
+        "layer_dffs": [
+          2064,
+          2064,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048
+        ],
+        "cfg": {
+          "vocab_size": 50304,
+          "d_model": 1024,
+          "n_heads": 8,
+          "n_kv_heads": 4,
+          "n_layers": 8,
+          "base_d_ff": 2048,
+          "d_gate": 32,
+          "rope_base": 500000.0,
+          "param_match": true
+        },
+        "top_keys": [
+          "arm",
+          "seed",
+          "params",
+          "layer_dffs",
+          "cfg",
+          "train_tps_1k",
+          "loss_curve"
+        ],
+        "loader": "GQAScaleTransformer(split_ema2_linear_gqa)",
+        "params_loaded": 127018062
+      },
+      "sha256": {
+        "file": "split_ema2_linear_gqa_seed0.pt",
+        "size_bytes": 357082450,
+        "sha256": "e6a806ddabd92102642f85a209d68086a3eb5dc89ba8e396a9d0cf504e96c28a"
+      },
+      "combined_85_15_nll": 3.3729,
+      "fineweb_5m": {
+        "nll_nats": 3.6566,
+        "ppl": 38.729,
+        "n_tokens": 4999168
+      },
+      "python_2m": {
+        "code_all_nll": 1.7655,
+        "code_all_ppl": 5.844,
+        "code_first_tok_indent8_nll": 3.0662,
+        "code_first_tok_indent8_tokens": 41053,
+        "code_first_tok_indent12_nll": 3.1514,
+        "code_first_tok_indent12_tokens": 17242,
+        "code_after_rep4_bpe_nll": 0.5025,
+        "code_after_rep8_bpe_nll": 0.4806,
+        "code_total_tokens": 1843200
+      },
+      "wikitext103": {
+        "nll_nats": 4.3078,
+        "ppl": 74.275,
+        "n_tokens": 285696
+      },
+      "lambada": {
+        "lambada_acc": 0.149,
+        "lambada_ppl": 238.932
+      },
+      "doc16k_n64_raw": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.6483,
+          3.6251,
+          3.6791,
+          3.5993
+        ],
+        "quarter_se_nats": [
+          0.0463,
+          0.0446,
+          0.0487,
+          0.0533
+        ],
+        "q4_ppl": 36.57,
+        "all_mean_nats": 3.6379
+      },
+      "doc16k_n64_vault_mscale": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          3.648,
+          3.622,
+          3.6719,
+          3.5901
+        ],
+        "quarter_se_nats": [
+          0.0464,
+          0.0448,
+          0.049,
+          0.0538
+        ],
+        "q4_ppl": 36.24,
+        "all_mean_nats": 3.633
+      },
+      "eval_sec": 49.22
+    },
+    "standard_gqa_rope": {
+      "meta": {
+        "file": "standard_gqa_rope_seed0.pt",
+        "arm": "standard_gqa_rope",
+        "seed": 0,
+        "params_logged": 127026176,
+        "completed_steps": null,
+        "tokens_trained": null,
+        "layer_dffs": [
+          2048,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048,
+          2048
+        ],
+        "cfg": {
+          "vocab_size": 50304,
+          "d_model": 1024,
+          "n_heads": 8,
+          "n_kv_heads": 4,
+          "n_layers": 8,
+          "base_d_ff": 2048,
+          "d_gate": 32,
+          "rope_base": 500000.0,
+          "param_match": true
+        },
+        "top_keys": [
+          "arm",
+          "seed",
+          "params",
+          "layer_dffs",
+          "cfg"
+        ],
+        "loader": "GQAScaleTransformer(standard_gqa_rope)",
+        "params_loaded": 127026176
+      },
+      "sha256": {
+        "file": "standard_gqa_rope_seed0.pt",
+        "size_bytes": 357092186,
+        "sha256": "b3d1a1193916ec8949f5a23edc66edb0e27f258f362294ba6a15265aa72f7485"
+      },
+      "combined_85_15_nll": 3.4087,
+      "fineweb_5m": {
+        "nll_nats": 3.694,
+        "ppl": 40.204,
+        "n_tokens": 4999168
+      },
+      "python_2m": {
+        "code_all_nll": 1.7923,
+        "code_all_ppl": 6.003,
+        "code_first_tok_indent8_nll": 3.1343,
+        "code_first_tok_indent8_tokens": 41053,
+        "code_first_tok_indent12_nll": 3.2514,
+        "code_first_tok_indent12_tokens": 17242,
+        "code_after_rep4_bpe_nll": 0.5084,
+        "code_after_rep8_bpe_nll": 0.4856,
+        "code_total_tokens": 1843200
+      },
+      "wikitext103": {
+        "nll_nats": 4.3592,
+        "ppl": 78.197,
+        "n_tokens": 285696
+      },
+      "lambada": {
+        "lambada_acc": 0.1415,
+        "lambada_ppl": 283.062
+      },
+      "doc16k_n64_raw": {
+        "n_docs": 64,
+        "quarter_means_nats": [
+          4.8507,
+          5.6965,
+          5.8989,
+          6.091
+        ],
+        "quarter_se_nats": [
+          0.0372,
+          0.0384,
+          0.0419,
+          0.0489
+        ],
+        "q4_ppl": 441.87,
+        "all_mean_nats": 5.6343
+      },
+      "doc16k_n64_vault_mscale": null,
+      "eval_sec": 32.31
+    }
+  }
+}
