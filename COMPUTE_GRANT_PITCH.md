@@ -44,7 +44,7 @@ All `23` core `124M` text runs above were trained at **`~4 tok/param`** (`~0.2×
 
 | Stage | Backbone | Arms | Tokens / Arm | Compute (`8× H100` or `TPU v5e-64`) | Est. Cost (`~$2.50–$3.50/GPU-hr`) |
 |---|---|---:|---:|---:|---:|
-| **Stage 1: 350M GQA Factorial** | 24L, `d=1024`, `H_q=8, H_kv=4` (`2:1` GQA), `d_head=128` (`334.68M` tied) | 4 pre-reg (`standard_gqa_rope`, `fox_dekker_gqa`, `split_ema2_linear_gqa`, `helical_gqa_v21` + `6.2B` IsoFLOP; companion baselines: `irope_3to1_gqa`, `DAPE` [Zheng et al., NeurIPS 2024], Selective RoPE, & FLOP-matched RoPE) | `8B` (`~24 tok/param`, `85%` FineWeb + `15%` StarCoder Python, sequential non-overlapping shards) | ~110 H100 GPU-hrs | ~$330 |
+| **Stage 1: 350M GQA Factorial** | 24L, `d=1024`, `H_q=8, H_kv=4` (`2:1` GQA), `d_head=128` (`334.68M` tied) | 4 pre-reg (`standard_gqa_rope`, `fox_dekker_gqa`, `split_ema2_linear_gqa`, `helical_gqa_v21` + `6.2B` IsoFLOP; `SCALING_PLAN_ADDENDUM_V062.md` controls: wall-clock-matched `standard_gqa_rope`, `fixed_dekker_gqa`, `GAPE` [`arXiv:2605.10414`], `DAPE` [`arXiv:2405.14722`], Selective RoPE, & `irope_3to1_gqa`) | `8B` (`~24 tok/param`, `85%` FineWeb + `15%` StarCoder Python, sequential non-overlapping shards; locked test shard + zero-shot RULER & LongBench) | ~110 H100 GPU-hrs | ~$330 |
 | **Stage 2: 1.2B (`1.17B` Tied / `1.3B`-Class) GQA Flagship** | 24L, `d=2048`, `H_q=16, H_kv=4` (`4:1` GQA), `d_head=128` | 2 (`standard_gqa_rope` vs. Stage-1 winning role-split `helical_gqa_v21` / `split_ema2_linear_gqa`; 3-seed replication on TRC `v5e-64`) | `28B` (`~24 tok/param`, sequential non-overlapping shards) | ~380 H100 GPU-hrs | ~$1,140 |
 | **Total Requested** | | | | **~490 H100 GPU-hrs** | **~$1,500** |
 

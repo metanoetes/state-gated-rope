@@ -6,13 +6,13 @@
 
 | Paper | Compiled PDF (Attach to GitHub Release) | Verified arXiv Tarball (Ready Once Endorsed) | Tag |
 | :--- | :--- | :--- | :---: |
-| **Paper 1A (`state-gated-rope`)** | `/Users/peterwei/wokshop/state-gated-rope/paper/state_gated_rope.pdf` (`778 KB`) | `/Users/peterwei/wokshop/state-gated-rope/paper/arxiv_submission.tar.gz` (`485 KB`) | `v0.6.1` |
+| **Paper 1A (`state-gated-rope`)** | `/Users/peterwei/wokshop/state-gated-rope/paper/state_gated_rope.pdf` | `/Users/peterwei/wokshop/state-gated-rope/paper/arxiv_submission.tar.gz` | `v0.6.2` |
 | **Paper 1B (`helical-mrope`, Stage 10 `FoX`/`CoPE`)** | `/Users/peterwei/wokshop/helical-mrope/paper/helical_mrope.pdf` (`3.7 MB`) | `/Users/peterwei/wokshop/helical-mrope/paper/arxiv_submission.tar.gz` (`3.5 MB`) | `v1.0.0` |
 | **Paper 2 (`gauge-rope`, `v1.1` closure)** | `/Users/peterwei/wokshop/gauge-rope/paper/gauge_rope.pdf` (`435 KB`) | `/Users/peterwei/wokshop/gauge-rope/paper/arxiv_submission.tar.gz` (`216 KB`) | `v1.1.1` |
 
 ### 3-Minute Zenodo DOI Minting Steps (Zero Endorsement Needed)
 1. Sign in at `https://zenodo.org` with GitHub (`metanoetes`) → **GitHub** settings → toggle ON `state-gated-rope`, `helical-mrope`, and `gauge-rope`.
-2. On GitHub, publish releases `v0.6.1` (`state-gated-rope`), `v1.0.0` (`helical-mrope`), and `v1.1.1` (`gauge-rope`) attaching each compiled PDF (`state_gated_rope.pdf`, `helical_mrope.pdf`, `gauge_rope.pdf`).
+2. On GitHub, publish releases `v0.6.2` (`state-gated-rope`), `v1.0.0` (`helical-mrope`), and `v1.1.1` (`gauge-rope`) attaching each compiled PDF (`state_gated_rope.pdf`, `helical_mrope.pdf`, `gauge_rope.pdf`).
 3. Zenodo automatically mints a permanent `https://doi.org/10.5281/zenodo.XXXXXXX` DOI for each release within ~2 minutes. Replace `[DOI_1A]`, `[DOI_1B]`, `[DOI_2]` below (or use the direct GitHub Release PDF URLs right away).
 
 ---
@@ -28,7 +28,7 @@ Hi Prime Intellect team,
 
 Following up briefly on my Fast Compute Grant application ("Helical State-Gated RoPE: 350M & 1.2B Chinchilla Scaling", submitted [ORIGINAL_DATE]). Since submitting, all three companion open-source preprints, compiled PDFs, and raw experimental JSONs under MIT license are complete and archived:
 
-1. State-Gated RoPE v0.6.1 (1D text/code/speech, 18B tokens, OLMo-2-1B RoPE lock-in proof): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
+1. State-Gated RoPE v0.6.2 (1D text/code/speech, 18B tokens, OLMo-2-1B RoPE lock-in proof): [DOI_1A] | https://github.com/metanoetes/state-gated-rope
 2. Helical M-RoPE v1.0.0 (82M-197M action-conditioned DROID/berkeley_rpt video, 94.1% zero-mask PhysKV eviction, 3-seed Stage-10 FoX/EMA-FoX/CoPE closure): [DOI_1B] | https://github.com/metanoetes/helical-mrope
 3. Gauge-RoPE v1.1.1 (Non-Abelian SO(3)+1 Graded-Fiber attention inside unmodified FlashAttention, 3-seed Conformal-Abelian + I2b recovery + 1.25B GQA 124 FP8 + 4 BF16 64k bench): [DOI_2] | https://github.com/metanoetes/gauge-rope
 

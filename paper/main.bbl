@@ -1,5 +1,11 @@
 \begin{thebibliography}{10}
 
+\bibitem{ali2026gape}
+Riccardo Ali, Alessio Borgi, Mario Severino, Pietro Li{\`o}, and Christopher
+  Irwin.
+\newblock Remember to forget: Gated adaptive positional encoding.
+\newblock {\em arXiv preprint arXiv:2605.10414}, 2026.
+
 \bibitem{anonymous2026rotaryfreq}
 Anonymous.
 \newblock Rotary attention in the frequency domain: Value rotation as a
@@ -62,6 +68,11 @@ Yoav Gelberg, Koshi Eguchi, Takuya Akiba, and Edoardo Cetin.
 \newblock Extending the context of pretrained {LLMs} by dropping their
   positional embeddings.
 \newblock {\em arXiv preprint arXiv:2512.12167}, 2025.
+
+\bibitem{godavarti2026accumulated}
+Mahesh Godavarti.
+\newblock Why do accumulated transformations extrapolate?
+\newblock {\em arXiv preprint arXiv:2606.24975}, 2026.
 
 \bibitem{golovneva2024cope}
 Olga Golovneva, Tianlu Wang, Jason Weston, and Sainbayar Sukhbaatar.
