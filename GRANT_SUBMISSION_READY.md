@@ -18,7 +18,7 @@ Ready-to-paste plain-text fields for **Prime Intellect Fast Compute Grants** and
 ## 3. Short Abstract / Elevator Pitch (≤150 words)
 
 ```text
-Rotary Position Embeddings advance phase uniformly by token index and degrade past training length. Helical State Gated RoPE drives phase from causal EMA and split depth clocks, embeds 14 bit Dekker damping inside unmodified FlashAttention with immutable KV caches, and uses role split vault and ruler heads. Across 81 synthetic models, 28 matched 124M FineWeb runs, a 127M prose code GQA pilot, and 9 Mimi speech LMs (21B tokens), a four cell ablation shows static clocks collapse on 16k untouched recall (15% to 16%) and counterfactual facts (0.002), while dynamic QK clocks reach 88% to 93% recall, +0.18 nats bigram gain, and neutral calibrated 16k accuracy of 80% side / 63% both way (vs 34%/5% Static QK, 40%/11% FoX). Direct 12x12 attention audits isolate deep shadow vaults for 350M scaling. Speech clocks suppress 91% of noisy pauses; untrained 1.2B GQA hits 94% to 98% speed.
+Rotary Position Embeddings advance phase uniformly by token index and degrade past training length. Helical State Gated RoPE drives phase from causal EMA and split depth clocks, embeds 14 bit Dekker damping inside unmodified FlashAttention with immutable KV caches, and uses role split vault and ruler heads. Across 81 synthetic models and 41 LM runs (20.6B total tokens: 28 FineWeb 124M, 4 prose code 127M, 9 Mimi speech), a four cell ablation shows static clocks collapse on 16k untouched recall (15% to 16%) and counterfactual facts (0.002), while dynamic QK clocks reach 88% to 93% recall, +0.18 nats bigram gain, and neutral calibrated 16k accuracy of 80% side / 63% both way (vs 34%/5% Static QK, 40%/11% FoX). Direct 12x12 attention audits isolate deep shadow vaults for 350M scaling. Speech clocks suppress 91% of noisy pauses; untrained 1.2B GQA hits 94% to 98% speed.
 ```
 
 ---
@@ -28,11 +28,11 @@ Rotary Position Embeddings advance phase uniformly by token index and degrade pa
 ```text
 PyTorch, Triton, and JAX Pallas kernels, tests, and DDP/TPU runners are MIT open source.
 
-1. 124M Ablations & Causal Audits (16B tokens):
-Across 28 matched 124M FineWeb runs, dynamic role split clocks beat equal token RoPE across 3 seeds (3.45 vs 3.49). In a four cell ablation adding train calibrated Static QK (496k tok/s), both Static+V and Static QK collapse on 16k untouched recall (16% and 15%) and trail 2k on distant bigrams, while Adaptive QK hits 91%/88% prose and 93%/91% boilerplate recall, +0.18 nats bigram gain (+0.08 over 2k), and neutral calibrated 16k accuracy of 80% side / 63% both way (vs 34%/5% Static QK, p=5e-23; two entity swaps bound this gain to lexical presence). Frozen QK perturbations prove distant Value phase noise destroys recall (+0.11 to -0.03). Direct 12x12 attention audits show query sharpening cuts vault interference 7.3x (-0.044 to -0.006) while exposing unfloored deep linear heads causing 81% of remaining interference, motivating deep floors and 4k pretraining at 350M.
+1. 124M FineWeb Audits (14.1B tokens):
+Across 28 matched 124M runs, dynamic role split clocks beat equal token RoPE across 3 seeds (3.45 vs 3.49). In a four cell ablation adding train calibrated Static QK (496k tok/s), Static+V and Static QK collapse on 16k untouched recall (16%, 15%) and trail 2k on distant bigrams, while Adaptive QK hits 91%/88% prose and 93%/91% boilerplate recall, +0.18 nats bigram gain (+0.08 over 2k), and calibrated 16k accuracy of 80% side / 63% both way (vs 34%/5% Static QK, p=5e-23; two entity swaps bound this to lexical presence). Frozen QK perturbations prove distant Value phase noise destroys recall (+0.11 to -0.03). Direct 12x12 attention audits show query sharpening cuts vault interference 7.3x (-0.044 to -0.006) while exposing unfloored deep linear heads causing 81% of remaining interference, motivating deep floors and 4k pretraining at 350M.
 
-2. Code, Speech, & 1.2B Systems:
-127M prose Python GQA beats RoPE everywhere (3.37 vs 3.41). OLMo2 1B surgery proves from scratch training is needed. Mimi speech clocks beat RoPE (3.74 vs 3.77 ID; 3.76 vs 4.20 16k), CD RoPE, and FoX with 91% noisy pause suppression. Untrained 1.2B GQA hits 94% to 98% train, 97% to 98% decode, 0.026 64k error.
+2. Code, Speech, & 1.2B Systems (6.5B tokens):
+127M prose Python GQA (2B tok) beats RoPE on audited metrics (3.37 vs 3.41). OLMo2 1B surgery requires scratch training. Mimi speech clocks (4.5B tok) beat RoPE (3.74 vs 3.77 ID; 3.76 vs 4.20 16k), CD RoPE, and FoX with 91% pause suppression. Untrained 1.2B GQA hits 94% to 98% train, 97% to 98% decode, 0.026 64k error.
 ```
 
 ---
