@@ -571,6 +571,69 @@ def test_v064_static_hetero_and_rolesplit_qk_arms() -> None:
         assert (full_lg3 - torch.cat(steps3, dim=1)).abs().max().item() < 2e-5
 
 
+def test_v066_static_hetero_qk_and_virtual_sink_arms() -> None:
+    """Verify C2 (`static_hetero_dekker_qk_60_4`) and C3 (`split_ema2_rolesplit_qk_sink_60_4`) math, parity, & KV cache."""
+    import math
+    from bpe_124m import _fused_qkv_dekker_60_4_qk_fwd_op
+
+    # 1. Parameter parity at 124M scale on meta device
+    cfg_124m = ScaleLMConfig()
+    with torch.device("meta"):
+        p_std = CausalBPETransformer(cfg_124m, arm="standard_rope").count_parameters()
+        m_c2 = CausalBPETransformer(cfg_124m, arm="static_hetero_dekker_qk_60_4")
+        m_c3 = CausalBPETransformer(cfg_124m, arm="split_ema2_rolesplit_qk_sink_60_4")
+        assert m_c2.d_ff == 3120 and m_c2.d_ff % 16 == 0
+        assert abs(m_c2.count_parameters() - p_std) / p_std < 1e-5
+        assert abs(m_c3.count_parameters() - p_std) / p_std < 2e-4
+
+    # 2. Causality, zero dead params, and KV-cache equivalence for both arms
+    torch.manual_seed(2026066)
+    cfg_mini = ScaleLMConfig(vocab_size=128, d_model=128, n_heads=4, n_layers=3, base_d_ff=256, d_gate_ema=16, d_gate_gram=4)
+    seq = torch.randint(5, 110, (2, 23))
+    for arm in ("static_hetero_dekker_qk_60_4", "split_ema2_rolesplit_qk_sink_60_4"):
+        m = CausalBPETransformer(cfg_mini, arm=arm)
+        if arm == "static_hetero_dekker_qk_60_4":
+            m.set_static_clock_rates([[0.03, 0.25, 0.55, 0.92] for _ in range(3)])
+        _, loss, _ = m(seq, targets=seq)
+        assert loss is not None and torch.isfinite(loss)
+        loss.backward()
+        dead = [n for n, p in m.named_parameters() if p.requires_grad and (p.grad is None or p.grad.abs().max().item() == 0.0)]
+        assert not dead, f"Dead trainable params in {arm}: {dead}"
+        m.eval()
+        with torch.no_grad():
+            seq2 = seq.clone()
+            seq2[:, 11:] = torch.randint(5, 110, (2, 12))
+            lg1, _, _ = m(seq, targets=seq)
+            lg2, _, _ = m(seq2, targets=seq2)
+            assert (lg1[:, :11] - lg2[:, :11]).abs().max().item() < 1e-6
+            cache = m.init_kv_cache(2, 28, device="cpu", dtype=torch.float32)
+            p1 = m.forward_with_kv_cache(seq[:, :9], cache, return_all_logits=True)
+            p2 = m.forward_with_kv_cache(seq[:, 9:15], cache, return_all_logits=True)
+            steps = [p1, p2] + [m.forward_with_kv_cache(seq[:, t : t + 1], cache, return_all_logits=False) for t in range(15, 23)]
+            assert (lg1 - torch.cat(steps, dim=1)).abs().max().item() < 2e-5
+
+    # 3. Exact mathematical identity of 14-bit Dekker virtual sink vs. explicit softmax1
+    m_sink = CausalBPETransformer(cfg_mini, arm="split_ema2_rolesplit_qk_sink_60_4").eval()
+    attn = m_sink.blocks[0].attn
+    with torch.no_grad():
+        attn.sink_logit.copy_(torch.tensor([1.75, -0.8, 3.2, 0.4]))
+        x = torch.randn(2, 17, 128)
+        out_fa, _ = attn(x)
+        qkv_184 = attn.qkv(x).view(2, 17, 4, 3 * 32 - 8)
+        g, _, _ = attn.ema_gate(x)
+        clock = torch.cumsum(g, dim=-1)
+        lam = F.softplus(attn.spiral_eta.float())
+        q64, k64, v64 = _fused_qkv_dekker_60_4_qk_fwd_op(qkv_184, clock, lam, attn.inv_freq)
+        scores = torch.matmul(q64, k64.transpose(-2, -1)) / math.sqrt(32)
+        scores = scores.masked_fill(torch.triu(torch.ones(17, 17, dtype=torch.bool), diagonal=1), float("-inf"))
+        scores_ext = torch.cat([attn.sink_logit.float().view(1, 4, 1, 1).expand(2, 4, 17, 1), scores], dim=-1)
+        out_ref = torch.matmul(torch.softmax(scores_ext, dim=-1), torch.cat([torch.zeros(2, 4, 1, 32), v64], dim=2))
+        rho = torch.sigmoid(attn.consult_gate(x).float()).transpose(1, 2)
+        out_ref = attn.o_proj((out_ref * rho.unsqueeze(-1)).transpose(1, 2).contiguous().view(2, 17, 128))
+        assert (out_fa - out_ref).abs().max().item() < 2e-5
+
+
+
 
 
 

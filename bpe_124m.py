@@ -2080,11 +2080,14 @@ class ScaleAttentionArm(nn.Module):
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
         "v21_rolesplit_dekker_qk_60_4",
+        "v21_rolesplit_dekker_qk_sink_60_4",
         "hybrid_dekker_60_4",
         "unary_spiral_dekker_60_4",
         "unary_multibias_dekker_60_4",
         "unary_multibias_dekker_qk_60_4",
+        "unary_multibias_dekker_qk_sink_60_4",
         "static_hetero_dekker_60_4",
+        "static_hetero_dekker_qk_60_4",
         "fox_dekker_scalar",
     )
 
@@ -2093,12 +2096,21 @@ class ScaleAttentionArm(nn.Module):
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
         "v21_rolesplit_dekker_qk_60_4",
+        "v21_rolesplit_dekker_qk_sink_60_4",
         "hybrid_dekker_60_4",
     )
 
     QK_ONLY_DEKKER_60_4_ARMS = (
         "v21_rolesplit_dekker_qk_60_4",
+        "v21_rolesplit_dekker_qk_sink_60_4",
         "unary_multibias_dekker_qk_60_4",
+        "unary_multibias_dekker_qk_sink_60_4",
+        "static_hetero_dekker_qk_60_4",
+    )
+
+    SINK_CONSULT_DEKKER_60_4_ARMS = (
+        "v21_rolesplit_dekker_qk_sink_60_4",
+        "unary_multibias_dekker_qk_sink_60_4",
     )
 
     VALID_ARMS = (
@@ -2115,14 +2127,18 @@ class ScaleAttentionArm(nn.Module):
         "v21_floor_dekker_60_4",
         "v21_rolesplit_dekker_60_4",
         "v21_rolesplit_dekker_qk_60_4",
+        "v21_rolesplit_dekker_qk_sink_60_4",
         "hybrid_dekker_60_4",
         "split_ema2_unary10_dekker_60_4",
         "split_ema2_rolesplit_60_4",
         "split_ema2_rolesplit_qk_60_4",
+        "split_ema2_rolesplit_qk_sink_60_4",
         "unary_spiral_dekker_60_4",
         "unary_multibias_dekker_60_4",
         "unary_multibias_dekker_qk_60_4",
+        "unary_multibias_dekker_qk_sink_60_4",
         "static_hetero_dekker_60_4",
+        "static_hetero_dekker_qk_60_4",
         "fixed_spiral_62_2",
         "v2_spiral_flex",
         "v2_full_qkv",
@@ -2148,6 +2164,8 @@ class ScaleAttentionArm(nn.Module):
             arm = "v21_rolesplit_dekker_60_4"
         elif arm == "split_ema2_rolesplit_qk_60_4":
             arm = "v21_rolesplit_dekker_qk_60_4"
+        elif arm == "split_ema2_rolesplit_qk_sink_60_4":
+            arm = "v21_rolesplit_dekker_qk_sink_60_4"
         assert d_model % n_heads == 0
         self.d_model = d_model
         self.n_heads = n_heads
@@ -2164,13 +2182,19 @@ class ScaleAttentionArm(nn.Module):
                 "unary_multibias_dekker_60_4",
                 "v21_rolesplit_dekker_qk_60_4",
                 "unary_multibias_dekker_qk_60_4",
+                "v21_rolesplit_dekker_qk_sink_60_4",
+                "unary_multibias_dekker_qk_sink_60_4",
                 "static_hetero_dekker_60_4",
+                "static_hetero_dekker_qk_60_4",
             )
             else 0
         )
         self.vault_mscale: bool = False
         self.vault_orig_max_len: int = 1024
         self.vault_mscale_coeff: float = 0.1
+        self.sink_log_scale: bool = False
+        self.sink_orig_max_len: int = 1024
+        self.sink_log_coeff: float = 1.0
         self.nope_mscale: bool = False
         self.nope_orig_max_len: int = 1024
         self.nope_mscale_beta: float = 0.1
@@ -2192,15 +2216,21 @@ class ScaleAttentionArm(nn.Module):
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=max_g, mode="ema")
         elif arm == "v21_floor_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="v21_floor")
-        elif arm in ("v21_rolesplit_dekker_60_4", "v21_rolesplit_dekker_qk_60_4"):
+        elif arm in ("v21_rolesplit_dekker_60_4", "v21_rolesplit_dekker_qk_60_4", "v21_rolesplit_dekker_qk_sink_60_4"):
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.95, mode="v21_rolesplit")
         elif arm == "hybrid_dekker_60_4":
             self.ema_gate = FastEMANoveltyGate(d_model, n_heads, d_gate=d_gate_ema, max_gamma=0.92, mode="hybrid")
         elif arm == "v2_full_qkv":
             self.gram_gate = FastGramSubspaceGate(d_model, n_heads, d_gate=d_gate_gram, max_gamma=0.90)
-        elif arm in ("unary_gated_qk", "unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
+        elif arm in (
+            "unary_gated_qk",
+            "unary_spiral_dekker_60_4",
+            "unary_multibias_dekker_60_4",
+            "unary_multibias_dekker_qk_60_4",
+            "unary_multibias_dekker_qk_sink_60_4",
+        ):
             self.unary_gate = nn.Linear(d_model, n_heads, bias=True)
-        elif arm == "static_hetero_dekker_60_4":
+        elif arm in ("static_hetero_dekker_60_4", "static_hetero_dekker_qk_60_4"):
             self.register_buffer("static_rates", torch.ones(n_heads, dtype=torch.float32), persistent=True)
         elif arm == "fox_dekker_scalar":
             self.fox_gate = nn.Linear(d_model, n_heads, bias=True)
@@ -2212,12 +2242,23 @@ class ScaleAttentionArm(nn.Module):
                     )
             self.register_buffer("ones_lambda", torch.ones(n_heads, dtype=torch.float32), persistent=False)
 
+        if arm in self.SINK_CONSULT_DEKKER_60_4_ARMS:
+            # Learned zero-value virtual sink logit per head (exact 14-bit Dekker encoding in channels d-3, d-1)
+            # + query-conditioned head consult gate rho_{m,h} = sigmoid(w_h^T x_m + b_h).
+            self.sink_logit = nn.Parameter(torch.zeros(n_heads, dtype=torch.float32))
+            self.consult_gate = nn.Linear(d_model, n_heads, bias=True)
+            self._sink_s_bf16: float = float(torch.tensor(self.d_head ** 0.25, dtype=torch.bfloat16, device="cpu").item())
+            self._sink_u_scale: float = math.sqrt(float(self.d_head)) / self._sink_s_bf16
+
         if arm in (
             "v21_rolesplit_dekker_60_4",
             "unary_multibias_dekker_60_4",
             "v21_rolesplit_dekker_qk_60_4",
             "unary_multibias_dekker_qk_60_4",
+            "v21_rolesplit_dekker_qk_sink_60_4",
+            "unary_multibias_dekker_qk_sink_60_4",
             "static_hetero_dekker_60_4",
+            "static_hetero_dekker_qk_60_4",
         ):
             init_lams = (
                 torch.logspace(math.log10(0.0005), math.log10(0.06), steps=n_heads)
@@ -2322,6 +2363,37 @@ class ScaleAttentionArm(nn.Module):
         q_temp = 1.0 + float(self.nope_mscale_beta) * torch.log(torch.floor(pos / float(self.nope_orig_max_len)) + 1.0)
         return (q.float() * q_temp).to(q.dtype)
 
+    def _build_virtual_sink_kv(
+        self,
+        batch_size: int,
+        t_eff: int,
+        device: torch.device,
+        dtype: torch.dtype,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Construct zero-value 14-bit Dekker virtual sink `(k_sink, v_sink)` inside unmodified FA3.
+
+        Because `q_64[..., d-3] == q_64[..., d-1] == s_bf16` (constant across tokens and clocks) while
+        `q_64[..., :d-4]` are rotary channels and `q_64[..., d-4], q_64[..., d-2]` hold `-z_m`, placing
+        `(u_hi, u_lo)` with `u = (sqrt(d_head) / s_bf16) * b_h` in `k_sink[..., d-3]` and `k_sink[..., d-1]`
+        (and zeros everywhere else) yields exact dot product `<q_m, k_sink> / sqrt(d_head) == b_h` with
+        zero rotary oscillation, zero clock decay, and exact 1.0x autograd gradient wrt `sink_logit`.
+        """
+        u_scale = self._sink_u_scale
+        b_eff = self.sink_logit.float()
+        if self.sink_log_scale and self.n_vault_heads > 0 and t_eff > self.sink_orig_max_len:
+            bonus = float(self.sink_log_coeff) * math.log(float(t_eff) / float(self.sink_orig_max_len))
+            v_mask = torch.zeros_like(b_eff)
+            v_mask[: self.n_vault_heads] = bonus
+            b_eff = b_eff + v_mask
+        u = b_eff * u_scale
+        u_hi = u.detach().to(dtype)
+        u_lo = (u - u_hi.float()).to(dtype)
+        k_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
+        k_sink[:, :, 0, self.d_head - 3] = u_hi.view(1, self.n_heads)
+        k_sink[:, :, 0, self.d_head - 1] = u_lo.view(1, self.n_heads)
+        v_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
+        return k_sink, v_sink
+
     def forward_with_kv_cache(
         self,
         x: torch.Tensor,
@@ -2345,13 +2417,18 @@ class ScaleAttentionArm(nn.Module):
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
-            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
+            elif self.arm in (
+                "unary_spiral_dekker_60_4",
+                "unary_multibias_dekker_60_4",
+                "unary_multibias_dekker_qk_60_4",
+                "unary_multibias_dekker_qk_sink_60_4",
+            ):
                 new_ema = ema_state
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 clock_step = cum_clock.unsqueeze(-1) + torch.cumsum(g, dim=-1)
-            elif self.arm == "static_hetero_dekker_60_4":
+            elif self.arm in ("static_hetero_dekker_60_4", "static_hetero_dekker_qk_60_4"):
                 new_ema = ema_state
                 pos_1 = torch.arange(start_pos + 1, end_pos + 1, device=x.device, dtype=torch.float32).view(1, 1, T)
                 clock_step = (pos_1 * self.static_rates.view(1, self.n_heads, 1)).expand(B, self.n_heads, T).contiguous()
@@ -2372,23 +2449,52 @@ class ScaleAttentionArm(nn.Module):
             else:
                 q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock_step, lambdas, self.inv_freq, rotary_on)
             q_64 = self._apply_vault_query_mscale(q_64, start_pos)
-            k_cache[:, :, start_pos:end_pos, :] = k_64
-            v_cache[:, :, start_pos:end_pos, :] = v_64
-
-            if start_pos == 0 and T > 1:
-                attn_out = F.scaled_dot_product_attention(
-                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True
-                )
-            elif T == 1:
-                attn_out = F.scaled_dot_product_attention(
-                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False
-                )
+            if self.arm in self.SINK_CONSULT_DEKKER_60_4_ARMS:
+                if start_pos == 0 or self.sink_log_scale:
+                    k_sink, v_sink = self._build_virtual_sink_kv(B, end_pos, x.device, q_64.dtype)
+                    k_cache[:, :, :1, :] = k_sink
+                    v_cache[:, :, :1, :] = v_sink
+                k_cache[:, :, start_pos + 1 : end_pos + 1, :] = k_64
+                v_cache[:, :, start_pos + 1 : end_pos + 1, :] = v_64
+                if start_pos == 0 and T > 1:
+                    q_ext = torch.cat([torch.zeros((B, self.n_heads, 1, self.d_head), device=x.device, dtype=q_64.dtype), q_64], dim=2)
+                    attn_out = F.scaled_dot_product_attention(
+                        q_ext, k_cache[:, :, : end_pos + 1, :], v_cache[:, :, : end_pos + 1, :], is_causal=True
+                    )[:, :, 1:, :]
+                elif T == 1:
+                    attn_out = F.scaled_dot_product_attention(
+                        q_64, k_cache[:, :, : end_pos + 1, :], v_cache[:, :, : end_pos + 1, :], is_causal=False
+                    )
+                else:
+                    q_idx = torch.arange(start_pos + 1, end_pos + 1, device=x.device).view(T, 1)
+                    k_idx = torch.arange(0, end_pos + 1, device=x.device).view(1, end_pos + 1)
+                    attn_out = F.scaled_dot_product_attention(
+                        q_64,
+                        k_cache[:, :, : end_pos + 1, :],
+                        v_cache[:, :, : end_pos + 1, :],
+                        attn_mask=(k_idx <= q_idx),
+                        is_causal=False,
+                    )
+                rho = torch.sigmoid(self.consult_gate(x).float()).transpose(1, 2).to(attn_out.dtype)
+                attn_out = attn_out * rho.unsqueeze(-1)
             else:
-                q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
-                k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
-                attn_out = F.scaled_dot_product_attention(
-                    q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=(k_idx <= q_idx), is_causal=False
-                )
+                k_cache[:, :, start_pos:end_pos, :] = k_64
+                v_cache[:, :, start_pos:end_pos, :] = v_64
+
+                if start_pos == 0 and T > 1:
+                    attn_out = F.scaled_dot_product_attention(
+                        q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=True
+                    )
+                elif T == 1:
+                    attn_out = F.scaled_dot_product_attention(
+                        q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], is_causal=False
+                    )
+                else:
+                    q_idx = torch.arange(start_pos, end_pos, device=x.device).view(T, 1)
+                    k_idx = torch.arange(0, end_pos, device=x.device).view(1, end_pos)
+                    attn_out = F.scaled_dot_product_attention(
+                        q_64, k_cache[:, :, :end_pos, :], v_cache[:, :, :end_pos, :], attn_mask=(k_idx <= q_idx), is_causal=False
+                    )
             if v_rot_on:
                 out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock_step, self.inv_freq)
             else:
@@ -2527,13 +2633,18 @@ class ScaleAttentionArm(nn.Module):
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 diag_g = g
-            elif self.arm in ("unary_spiral_dekker_60_4", "unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4"):
+            elif self.arm in (
+                "unary_spiral_dekker_60_4",
+                "unary_multibias_dekker_60_4",
+                "unary_multibias_dekker_qk_60_4",
+                "unary_multibias_dekker_qk_sink_60_4",
+            ):
                 g = torch.sigmoid(self.unary_gate(x).float()).transpose(1, 2)
                 clock = torch.cumsum(g, dim=-1)
                 lambdas = F.softplus(self.spiral_eta.float())
                 rotary_on = True
                 diag_g = g
-            elif self.arm == "static_hetero_dekker_60_4":
+            elif self.arm in ("static_hetero_dekker_60_4", "static_hetero_dekker_qk_60_4"):
                 pos_1 = torch.arange(1, T + 1, device=x.device, dtype=torch.float32).view(1, 1, T)
                 clock = (pos_1 * self.static_rates.view(1, self.n_heads, 1)).expand(B, self.n_heads, T).contiguous()
                 lambdas = F.softplus(self.spiral_eta.float())
@@ -2553,7 +2664,19 @@ class ScaleAttentionArm(nn.Module):
             else:
                 q_64, k_64, v_64 = _fused_qkv_dekker_60_4_fwd_op(qkv_184, clock, lambdas, self.inv_freq, rotary_on)
             q_64 = self._apply_vault_query_mscale(q_64, 0)
-            attn_out = F.scaled_dot_product_attention(q_64, k_64, v_64, is_causal=True)
+            if self.arm in self.SINK_CONSULT_DEKKER_60_4_ARMS:
+                k_sink, v_sink = self._build_virtual_sink_kv(B, T, x.device, q_64.dtype)
+                q_ext = torch.cat([torch.zeros((B, self.n_heads, 1, self.d_head), device=x.device, dtype=q_64.dtype), q_64], dim=2)
+                k_ext = torch.cat([k_sink, k_64], dim=2)
+                v_ext = torch.cat([v_sink, v_64], dim=2)
+                attn_out = F.scaled_dot_product_attention(q_ext, k_ext, v_ext, is_causal=True)[:, :, 1:, :]
+                rho = torch.sigmoid(self.consult_gate(x).float()).transpose(1, 2)
+                attn_out = attn_out * rho.to(attn_out.dtype).unsqueeze(-1)
+                if diag is not None:
+                    diag["consult_gate"] = rho.detach()
+                    diag["sink_logit"] = self.sink_logit.detach().float()
+            else:
+                attn_out = F.scaled_dot_product_attention(q_64, k_64, v_64, is_causal=True)
             if v_rot_on:
                 out_btd = _fused_out_rotary_btd_fwd_op(attn_out, clock, self.inv_freq)
             else:
@@ -2747,6 +2870,9 @@ def resolve_layer_arm(model_arm: str, layer_idx: int, n_layers: int) -> str:
     if model_arm == "split_ema2_rolesplit_qk_60_4":
         n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
         return "v21_rolesplit_dekker_qk_60_4" if layer_idx < n_shallow else "unary_multibias_dekker_qk_60_4"
+    if model_arm == "split_ema2_rolesplit_qk_sink_60_4":
+        n_shallow = min(2, max(1, n_layers - 1)) if n_layers > 1 else 1
+        return "v21_rolesplit_dekker_qk_sink_60_4" if layer_idx < n_shallow else "unary_multibias_dekker_qk_sink_60_4"
     return model_arm
 
 
@@ -2830,7 +2956,11 @@ class CausalBPETransformer(nn.Module):
                 nn.init.normal_(blk.attn.gram_gate.u_proj.weight, mean=0.0, std=std)
             if hasattr(blk.attn, "unary_gate"):
                 nn.init.normal_(blk.attn.unary_gate.weight, mean=0.0, std=std)
-                if blk.attn.arm in ("unary_multibias_dekker_60_4", "unary_multibias_dekker_qk_60_4") and not blk.attn.unary_gate.bias.is_meta:
+                if blk.attn.arm in (
+                    "unary_multibias_dekker_60_4",
+                    "unary_multibias_dekker_qk_60_4",
+                    "unary_multibias_dekker_qk_sink_60_4",
+                ) and not blk.attn.unary_gate.bias.is_meta:
                     with torch.no_grad():
                         H = self.cfg.n_heads
                         if H == 1:
@@ -2850,6 +2980,14 @@ class CausalBPETransformer(nn.Module):
                         )
                 else:
                     nn.init.zeros_(blk.attn.unary_gate.bias)
+            if hasattr(blk.attn, "consult_gate"):
+                nn.init.normal_(blk.attn.consult_gate.weight, mean=0.0, std=std)
+                if not blk.attn.consult_gate.bias.is_meta:
+                    with torch.no_grad():
+                        blk.attn.consult_gate.bias.fill_(2.0)
+            if hasattr(blk.attn, "sink_logit") and not blk.attn.sink_logit.is_meta:
+                with torch.no_grad():
+                    blk.attn.sink_logit.zero_()
             if hasattr(blk.attn, "fox_gate"):
                 nn.init.normal_(blk.attn.fox_gate.weight, mean=0.0, std=std)
                 if not blk.attn.fox_gate.bias.is_meta:
@@ -2917,6 +3055,15 @@ class CausalBPETransformer(nn.Module):
             blk.attn.vault_orig_max_len = int(orig_max_len)
             blk.attn.vault_mscale_coeff = float(coeff)
 
+    def set_sink_log_scale(self, enabled: bool = True, orig_max_len: int = 1024, coeff: float = 1.0) -> None:
+        """Toggle optional inference-time `+coeff*ln(max(1, T/orig_max_len))` vault sink scaling on sink arms."""
+        if int(orig_max_len) < 1:
+            raise ValueError(f"orig_max_len must be >= 1, got {orig_max_len}")
+        for blk in self.blocks:
+            blk.attn.sink_log_scale = bool(enabled)
+            blk.attn.sink_orig_max_len = int(orig_max_len)
+            blk.attn.sink_log_coeff = float(coeff)
+
     def set_nope_mscale(self, enabled: bool = True, orig_max_len: int = 1024, beta: float = 0.1) -> None:
         """Toggle optional Llama-4-style causal query temperature scaling on `standard_nope` layers."""
         if int(orig_max_len) < 1:
@@ -2950,8 +3097,32 @@ class CausalBPETransformer(nn.Module):
         H = self.cfg.n_heads
         Dh = self.cfg.d_model // H
         Dg = self.cfg.d_gate_ema
-        k_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
-        v_caches = [torch.zeros((batch_size, H, max_seq_len, Dh), device=device, dtype=dtype) for _ in range(L)]
+        k_caches = [
+            torch.zeros(
+                (
+                    batch_size,
+                    H,
+                    max_seq_len + (1 if self.blocks[li].attn.arm in ScaleAttentionArm.SINK_CONSULT_DEKKER_60_4_ARMS else 0),
+                    Dh,
+                ),
+                device=device,
+                dtype=dtype,
+            )
+            for li in range(L)
+        ]
+        v_caches = [
+            torch.zeros(
+                (
+                    batch_size,
+                    H,
+                    max_seq_len + (1 if self.blocks[li].attn.arm in ScaleAttentionArm.SINK_CONSULT_DEKKER_60_4_ARMS else 0),
+                    Dh,
+                ),
+                device=device,
+                dtype=dtype,
+            )
+            for li in range(L)
+        ]
         ema_states = [
             torch.zeros((batch_size, H, Dg), device=device, dtype=torch.float32)
             if self.blocks[li].attn.arm in ("v2_spiral_62_2", *ScaleAttentionArm.EMA_DEKKER_60_4_ARMS)
@@ -2971,6 +3142,37 @@ class CausalBPETransformer(nn.Module):
             "clock": cum_clocks,
             "pos": 0,
         }
+
+    def _build_virtual_sink_kv(
+        self,
+        batch_size: int,
+        t_eff: int,
+        device: torch.device,
+        dtype: torch.dtype,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Construct zero-value 14-bit Dekker virtual sink `(k_sink, v_sink)` inside unmodified FA3.
+
+        Because `q_64[..., d-3] == q_64[..., d-1] == s_bf16` (constant across tokens and clocks) while
+        `q_64[..., :d-4]` are rotary channels and `q_64[..., d-4], q_64[..., d-2]` hold `-z_m`, placing
+        `(u_hi, u_lo)` with `u = (sqrt(d_head) / s_bf16) * b_h` in `k_sink[..., d-3]` and `k_sink[..., d-1]`
+        (and zeros everywhere else) yields exact dot product `<q_m, k_sink> / sqrt(d_head) == b_h` with
+        zero rotary oscillation, zero clock decay, and exact 1.0x autograd gradient wrt `sink_logit`.
+        """
+        u_scale = self._sink_u_scale
+        b_eff = self.sink_logit.float()
+        if self.sink_log_scale and self.n_vault_heads > 0 and t_eff > self.sink_orig_max_len:
+            bonus = float(self.sink_log_coeff) * math.log(float(t_eff) / float(self.sink_orig_max_len))
+            v_mask = torch.zeros_like(b_eff)
+            v_mask[: self.n_vault_heads] = bonus
+            b_eff = b_eff + v_mask
+        u = b_eff * u_scale
+        u_hi = u.detach().to(dtype)
+        u_lo = (u - u_hi.float()).to(dtype)
+        k_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
+        k_sink[:, :, 0, self.d_head - 3] = u_hi.view(1, self.n_heads)
+        k_sink[:, :, 0, self.d_head - 1] = u_lo.view(1, self.n_heads)
+        v_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
+        return k_sink, v_sink
 
     def forward_with_kv_cache(
         self,

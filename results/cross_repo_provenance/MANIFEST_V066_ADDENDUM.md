@@ -1,0 +1,33 @@
+# Artifact Provenance Addendum (`v0.6.6`): Complete `124M` `2×2` Factorial (`Static Hetero Q/K`), Causal V-Phase Perturbation, Position-Matched `1k–16k` Curve, Zero-Adaptation Counterfactual Distant Facts, & Strict 1-Shot Virtual-Sink + Consult Gate
+
+- **Date:** `2026-12-28`
+- **Pre-Registration:** [`../../PREREG_V066_CLOSURE.md`](../../PREREG_V066_CLOSURE.md) *(locked prior to all `v0.6.6` GPU launches)*
+- **Parent Frozen Manifests:** [`MANIFEST.md`](MANIFEST.md), [`MANIFEST_V063_ADDENDUM.md`](MANIFEST_V063_ADDENDUM.md), & [`MANIFEST_V064_ADDENDUM.md`](MANIFEST_V064_ADDENDUM.md) *(all 100% untouched per Gate 1 `origin/main` integrity)*
+- **Runner:** [`../../modal_v066_closure.py`](../../modal_v066_closure.py) (Modal apps `ap-eIdo43Sp81ekili3WrzHTP` for `C1`, `C2`, and `C3` training; `ap-AkBUGELIKsL4bxLfA66u36` for `C3` `strict=True` eval reload; total completed H100 spend `$4.31` vs. `$5.00` hard cap)
+
+---
+
+## 1. New Archived Raw JSON Artifacts (`v0.6.6`)
+
+| Audit / Control | Raw JSON | Hardware / Spend | Key Pre-Registered Outcome |
+|---|---|---|---|
+| **C1a: Direct Causal Value-Phase Perturbation (Frozen Q/K Maps on `Role + V s0`)** | [`../v066_causal_vphase_perturbation.json`](../v066_causal_vphase_perturbation.json) | `NVIDIA H100 80GB HBM3` (`C1` bundle: `295.7s`, `$0.353`) | Exact parity vs. native `model(x)`: `0.00109` nats (`16k`) / `0.00122` nats (`1k`). Holding all 12 layers' Q/K attention maps bitwise frozen: `vrot_off_all` degrades `1k` ID by **`+1.6287` nats** (proving trained ID reliance), `vrot_off_vault_only` raises `16k` distant-bigram `mis−int` contrast (`+0.1076 → +0.1239`), and distant-key V-phase jitter ($\sigma \in \{0.25, 0.50, 1.00, \pi\}$) monotonically degrades `distant_only_bigram` NLL (`3.0130 → 3.1431`, `+0.1263`) and collapses `mis−int` contrast **`+0.1076 → +0.1062 → +0.1003 → +0.0704 → -0.0260`**. |
+| **C1b: Position-Matched Local-Mask Decomposition (`masked_local_2k_at_16k`, `masked_sink4`) & `1k–16k` Curve** | [`../v066_position_matched_2k_16k.json`](../v066_position_matched_2k_16k.json) | `C1` + merged `C2`/`C3` (`13` checkpoint configs) | Proves `97.0%` of `fixed_spiral_62_2`'s `-0.0639` `2k−16k` gap was single-`bf16` `62+2` drift (`t2k−mask2k = -0.0620`, `mask2k−16k = -0.0019`), whereas 14-bit Dekker has `0.0000` numerical drift (`t2k−mask2k = +0.0000` raw). `Static YaRN`'s `-0.3050` splits into `-0.1867` frequency distortion + `-0.1184` true distant interference. `Role Q/K (+vm)` improves all-target NLL from `1k → 2k → 4k` (`3.4642 → 3.3493 → 3.3490`) before vault softmax dilution sets in at `8k` (`3.3701`) and `16k` (`3.4099`; fixed-16k `mask2k−16k = -0.0450` all / `+0.0980` bigram). Position-0 `sink4` effect is `0.000` across all Dekker models. |
+| **C1c: Zero-Adaptation Counterfactual Distant-Fact Intervention (`n = 128` pairs, `1k–16k`)** | [`../v066_counterfactual_distant_fact.json`](../v066_counterfactual_distant_fact.json) | `C1` + merged `C2`/`C3` (`13` checkpoint configs) | Zero probe steps, bit-identical local `1k` context. At `1k` ID: Adaptive clocks reach **`96.1%–98.4%`** (`Δ = +6.03..+7.87`) vs. `Standard RoPE` (`60.5%`, `+0.54`) and `Static Hetero Q/K` (`59.4%`, `+0.62`). At `16k`: `FoX` (`-0.0003`), `Uniform Helix` (`-0.0003`), `Static Hetero Q/K` (`+0.0021 / +0.0002 +vm`), and `Static Hetero + V` (`+0.0052`) all decay to zero, while **`Role Q/K (+vm)` holds `+0.1656`** ($p = 4.1\times 10^{-11}$, `52.3%`, exceeding oracle Static YaRN `+0.1150`). Masked sanity check max `|Δ| = 0.0078` (`1 bf16 ULP`, `21×` below signal). |
+| **C2: Missing `2×2` Cell — Train-Calibrated `static_hetero_dekker_qk_60_4` (`s0`, `500M` tok)** | [`../v066_c2_static_hetero_qk_124m.json`](../v066_c2_static_hetero_qk_124m.json) | `NVIDIA H100 80GB HBM3` (`1,080.6s` train, `1,314.5s` total, `$1.570`) | **Outcome `C2-Dynamic` (DECISIVE):** Rates calibrated strictly on `train_505M.bin` from `rolesplit_qk s0` (`min=0.0034, med=0.4080, max=0.9712`, zero val contact), `123,587,472` params (`d_ff=3120`, `495.7k tok/s = 0.997× RoPE`). Scores `5M FW = 3.4642` (`61.9%` of RoPE→Role+V gain), `WT-103 = 60.07`, `LAMBADA = 155.1`, `Py = 32.55`, and **collapses on `16k` untouched recall (`14.8%` prose / `14.8%` boilerplate vs. `87.5% / 90.6%` Adaptive Q/K)**, loses to `2k` on distant bigrams (`-0.0224` raw / `-0.0565 +vm`), and scores `+0.0002` on `16k` counterfactual distant facts. |
+| **C3: Strict 1-Shot `split_ema2_rolesplit_qk_sink_60_4` (`s0`, `500M` tok, Virtual Sink + Consult Gate)** | [`../v066_c3_rolesplit_qk_sink_124m.json`](../v066_c3_rolesplit_qk_sink_124m.json) | `NVIDIA H100 80GB HBM3` (`1,543.7s` train + `455.6s` eval reload, `$2.388`) | **Mixed Discovery + Strict 1-Shot Stop:** Sets **new `#1` records across ALL absolute LM benchmarks at `124M`** (`5M FW = 3.4411` beating wall-clock Extended RoPE `3.4552` by `-0.0141` nats; `WT-103 = 57.80`; `LAMBADA = 125.9`; `Py = 24.73`; `16k doc Q4 = 3.4390`; `16k` intact NLL `3.3953`; `16k` boilerplate untouched `92.2%`; `1k` CF `98.4%`), with vault heads learning dynamic consult gating (`rho_vault = 0.13–0.45`, std `0.08–0.31`). **Stop-gate verdict:** Cuts fixed-`16k` distant interference `16.7%` (`-0.0450 → -0.0375`; `t2k−16k: -0.0606 → -0.0563`) but does not flip all-target `16k vs 2k` positive (`b_h ∈ [-0.06, +1.08] ≪ LSE_16k ≈ 9.7`); per `PREREG_V066_CLOSURE.md`, no further `124M` sink tuning is performed. |
+
+---
+
+## 2. New Persisted Modal Volume Checkpoints (`state-gated-rope-fineweb-cache/checkpoints/`)
+
+| Checkpoint | Bytes | SHA-256 |
+|---|---:|---|
+| `static_hetero_dekker_qk_60_4_124m_7630steps_s0.pt` | `324,478,713` | `889a52d67d41ea8c4cb4a7e35706044d18f083f8e78954a8ffef5c24b8dcb8cd` |
+| `split_ema2_rolesplit_qk_sink_60_4_124m_7630steps_s0.pt` | `324,461,517` | `4c82f85b263038e3d4360224be546b77bad60f5996640aff2fb4d97ee17beef7` |
+
+---
+
+## 3. Provenance Note on `C3` Eval Reload
+
+`split_ema2_rolesplit_qk_sink_60_4` completed all `7,630` training steps (`500.04M` tokens, `1,543.74s`, final step loss `3.2794`) cleanly in `ap-eIdo43Sp81ekili3WrzHTP` and committed `split_ema2_rolesplit_qk_sink_60_4_124m_7630steps_s0.pt` to the persistent Modal volume before a local client heartbeat disconnect interrupted post-training evaluation. Rather than re-spending GPU compute to retrain, post-training evaluation executed cleanly via `modal_v066_closure.py --only c3_eval` (`ap-AkBUGELIKsL4bxLfA66u36`, `455.6s`), reloading the committed checkpoint with `strict=True` (and recording the exact step-level `loss_log` captured from `ap-eIdo43Sp81ekili3WrzHTP`'s training stdout alongside pre-cached `_sink_s_bf16` throughput measurement with zero graph breaks).

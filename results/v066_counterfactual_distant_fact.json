@@ -1,0 +1,883 @@
+{
+  "n_pairs": 128,
+  "fact_offset": 128,
+  "models": {
+    "standard_rope_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.53764,
+            "se": 0.02759,
+            "t": 19.489,
+            "p_two_sided": 5.5337e-40
+          },
+          "side_acc": 0.60547,
+          "both_way_acc": 0.21094,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.07384,
+            "se": 0.0043,
+            "t": 17.19,
+            "p_two_sided": 5.9756e-35
+          },
+          "side_acc": 0.52344,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 0.97656
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.02969,
+            "se": 0.00156,
+            "t": 19.075,
+            "p_two_sided": 4.2483e-39
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.96094
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.01231,
+            "se": 0.00085,
+            "t": 14.416,
+            "p_two_sided": 1.6452e-28
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.79688
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.0072,
+            "se": 0.00078,
+            "t": 9.271,
+            "p_two_sided": 6.1107e-16
+          },
+          "side_acc": 0.49609,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.57812
+        }
+      },
+      "masked_sanity": null
+    },
+    "standard_rope_static_yarn_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.53764,
+            "se": 0.02759,
+            "t": 19.489,
+            "p_two_sided": 5.5337e-40
+          },
+          "side_acc": 0.60547,
+          "both_way_acc": 0.21094,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.55583,
+            "se": 0.03481,
+            "t": 15.968,
+            "p_two_sided": 3.6966e-32
+          },
+          "side_acc": 0.60547,
+          "both_way_acc": 0.21094,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.52159,
+            "se": 0.03472,
+            "t": 15.021,
+            "p_two_sided": 6.0402e-30
+          },
+          "side_acc": 0.62109,
+          "both_way_acc": 0.24219,
+          "delta_positive_frac": 1.0
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.3632,
+            "se": 0.02917,
+            "t": 12.45,
+            "p_two_sided": 9.4615e-24
+          },
+          "side_acc": 0.5625,
+          "both_way_acc": 0.125,
+          "delta_positive_frac": 1.0
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.11498,
+            "se": 0.0135,
+            "t": 8.516,
+            "p_two_sided": 4.0249e-14
+          },
+          "side_acc": 0.51562,
+          "both_way_acc": 0.03125,
+          "delta_positive_frac": 0.92188
+        }
+      },
+      "masked_sanity": null
+    },
+    "fox_dekker_scalar_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 8.13372,
+            "se": 0.22359,
+            "t": 36.378,
+            "p_two_sided": 5.0911e-69
+          },
+          "side_acc": 0.99609,
+          "both_way_acc": 0.99219,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 3.00505,
+            "se": 0.187,
+            "t": 16.07,
+            "p_two_sided": 2.1435e-32
+          },
+          "side_acc": 0.85938,
+          "both_way_acc": 0.71875,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.37605,
+            "se": 0.08449,
+            "t": 4.451,
+            "p_two_sided": 1.8505e-05
+          },
+          "side_acc": 0.55078,
+          "both_way_acc": 0.10156,
+          "delta_positive_frac": 1.0
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.01581,
+            "se": 0.0021,
+            "t": 7.513,
+            "p_two_sided": 9.0496e-12
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.69531
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": -0.00033,
+            "se": 0.00158,
+            "t": -0.208,
+            "p_two_sided": 0.83544
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.375
+        }
+      },
+      "masked_sanity": null
+    },
+    "fixed_spiral_62_2_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.17917,
+            "se": 0.01052,
+            "t": 17.024,
+            "p_two_sided": 1.415e-34
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00016,
+            "se": 0.00075,
+            "t": 0.207,
+            "p_two_sided": 0.83635
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.28125
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00021,
+            "se": 0.00071,
+            "t": 0.291,
+            "p_two_sided": 0.77164
+          },
+          "side_acc": 0.49219,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.32031
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00039,
+            "se": 0.00077,
+            "t": 0.497,
+            "p_two_sided": 0.61972
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.28906
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": -0.00028,
+            "se": 0.00068,
+            "t": -0.419,
+            "p_two_sided": 0.67626
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.25
+        }
+      },
+      "masked_sanity": null
+    },
+    "static_hetero_dekker_60_4_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 1.34511,
+            "se": 0.06986,
+            "t": 19.254,
+            "p_two_sided": 1.7603e-39
+          },
+          "side_acc": 0.73047,
+          "both_way_acc": 0.46094,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.59008,
+            "se": 0.02544,
+            "t": 23.196,
+            "p_two_sided": 1.713e-47
+          },
+          "side_acc": 0.625,
+          "both_way_acc": 0.25,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.03551,
+            "se": 0.00156,
+            "t": 22.798,
+            "p_two_sided": 1.0126e-46
+          },
+          "side_acc": 0.51562,
+          "both_way_acc": 0.03125,
+          "delta_positive_frac": 0.98438
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.04138,
+            "se": 0.00206,
+            "t": 20.125,
+            "p_two_sided": 2.5257e-41
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 1.0
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00522,
+            "se": 0.00073,
+            "t": 7.106,
+            "p_two_sided": 7.6236e-11
+          },
+          "side_acc": 0.49609,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.51562
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_60_4_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 7.39352,
+            "se": 0.29525,
+            "t": 25.041,
+            "p_two_sided": 5.8169e-51
+          },
+          "side_acc": 0.96094,
+          "both_way_acc": 0.92188,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.11791,
+            "se": 0.01013,
+            "t": 11.636,
+            "p_two_sided": 9.4874e-22
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.06069,
+            "se": 0.00392,
+            "t": 15.498,
+            "p_two_sided": 4.5723e-31
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 1.0
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.03109,
+            "se": 0.0026,
+            "t": 11.953,
+            "p_two_sided": 1.5745e-22
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.92969
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.01647,
+            "se": 0.00148,
+            "t": 11.137,
+            "p_two_sided": 1.6088e-20
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.73438
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_qk_60_4_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 6.02994,
+            "se": 0.2182,
+            "t": 27.635,
+            "p_two_sided": 1.4673e-55
+          },
+          "side_acc": 0.97266,
+          "both_way_acc": 0.94531,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.39911,
+            "se": 0.02193,
+            "t": 18.2,
+            "p_two_sided": 3.3879e-37
+          },
+          "side_acc": 0.55469,
+          "both_way_acc": 0.10938,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.16887,
+            "se": 0.01594,
+            "t": 10.592,
+            "p_two_sided": 3.5486e-19
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 1.0
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.06623,
+            "se": 0.0061,
+            "t": 10.855,
+            "p_two_sided": 8.0005e-20
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.98438
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.06024,
+            "se": 0.00908,
+            "t": 6.634,
+            "p_two_sided": 8.4944e-10
+          },
+          "side_acc": 0.50781,
+          "both_way_acc": 0.01562,
+          "delta_positive_frac": 0.9375
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_qk_60_4_vault_mscale_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 6.02994,
+            "se": 0.2182,
+            "t": 27.635,
+            "p_two_sided": 1.4673e-55
+          },
+          "side_acc": 0.97266,
+          "both_way_acc": 0.94531,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.44034,
+            "se": 0.02435,
+            "t": 18.087,
+            "p_two_sided": 6.0194e-37
+          },
+          "side_acc": 0.5625,
+          "both_way_acc": 0.125,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.18992,
+            "se": 0.01544,
+            "t": 12.297,
+            "p_two_sided": 2.254e-23
+          },
+          "side_acc": 0.52344,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 1.0
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.10928,
+            "se": 0.0108,
+            "t": 10.12,
+            "p_two_sided": 5.1597e-18
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 0.99219
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.16556,
+            "se": 0.02291,
+            "t": 7.225,
+            "p_two_sided": 4.1012e-11
+          },
+          "side_acc": 0.52344,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 0.9375
+        }
+      },
+      "masked_sanity": {
+        "T": 16384,
+        "local_start": 14336,
+        "n_checked": 16,
+        "max_abs_delta_cf": 0.0078125,
+        "passed": false
+      }
+    },
+    "static_hetero_dekker_qk_60_4_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.62415,
+            "se": 0.0441,
+            "t": 14.154,
+            "p_two_sided": 6.9722e-28
+          },
+          "side_acc": 0.59375,
+          "both_way_acc": 0.1875,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.1226,
+            "se": 0.00576,
+            "t": 21.297,
+            "p_two_sided": 9.7589e-44
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.04405,
+            "se": 0.00232,
+            "t": 19.013,
+            "p_two_sided": 5.7801e-39
+          },
+          "side_acc": 0.50781,
+          "both_way_acc": 0.01562,
+          "delta_positive_frac": 0.99219
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.05098,
+            "se": 0.00537,
+            "t": 9.498,
+            "p_two_sided": 1.7214e-16
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 0.92969
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00214,
+            "se": 0.0007,
+            "t": 3.038,
+            "p_two_sided": 0.00289
+          },
+          "side_acc": 0.49609,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.36719
+        }
+      },
+      "masked_sanity": null
+    },
+    "static_hetero_dekker_qk_60_4_vault_mscale_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.62415,
+            "se": 0.0441,
+            "t": 14.154,
+            "p_two_sided": 6.9722e-28
+          },
+          "side_acc": 0.59375,
+          "both_way_acc": 0.1875,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.14961,
+            "se": 0.00773,
+            "t": 19.351,
+            "p_two_sided": 1.0917e-39
+          },
+          "side_acc": 0.52344,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.06622,
+            "se": 0.0046,
+            "t": 14.388,
+            "p_two_sided": 1.9247e-28
+          },
+          "side_acc": 0.51172,
+          "both_way_acc": 0.02344,
+          "delta_positive_frac": 0.97656
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.11462,
+            "se": 0.01389,
+            "t": 8.255,
+            "p_two_sided": 1.6814e-13
+          },
+          "side_acc": 0.52734,
+          "both_way_acc": 0.05469,
+          "delta_positive_frac": 0.96094
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.00022,
+            "se": 0.00073,
+            "t": 0.295,
+            "p_two_sided": 0.76823
+          },
+          "side_acc": 0.5,
+          "both_way_acc": 0.0,
+          "delta_positive_frac": 0.28906
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_qk_sink_60_4_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 7.87271,
+            "se": 0.25521,
+            "t": 30.848,
+            "p_two_sided": 7.5966e-61
+          },
+          "side_acc": 0.98438,
+          "both_way_acc": 0.96875,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.50608,
+            "se": 0.04444,
+            "t": 11.388,
+            "p_two_sided": 3.8855e-21
+          },
+          "side_acc": 0.56641,
+          "both_way_acc": 0.13281,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.07938,
+            "se": 0.00642,
+            "t": 12.372,
+            "p_two_sided": 1.4698e-23
+          },
+          "side_acc": 0.52344,
+          "both_way_acc": 0.04688,
+          "delta_positive_frac": 0.99219
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.03757,
+            "se": 0.00347,
+            "t": 10.828,
+            "p_two_sided": 9.3391e-20
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.92188
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.02041,
+            "se": 0.00305,
+            "t": 6.699,
+            "p_two_sided": 6.123e-10
+          },
+          "side_acc": 0.50391,
+          "both_way_acc": 0.00781,
+          "delta_positive_frac": 0.77344
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_qk_sink_60_4_vault_mscale_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 7.87271,
+            "se": 0.25521,
+            "t": 30.848,
+            "p_two_sided": 7.5966e-61
+          },
+          "side_acc": 0.98438,
+          "both_way_acc": 0.96875,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.55735,
+            "se": 0.05062,
+            "t": 11.01,
+            "p_two_sided": 3.324e-20
+          },
+          "side_acc": 0.58203,
+          "both_way_acc": 0.16406,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.09588,
+            "se": 0.0101,
+            "t": 9.493,
+            "p_two_sided": 1.7671e-16
+          },
+          "side_acc": 0.51953,
+          "both_way_acc": 0.03906,
+          "delta_positive_frac": 0.98438
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.11701,
+            "se": 0.01808,
+            "t": 6.471,
+            "p_two_sided": 1.9211e-09
+          },
+          "side_acc": 0.51172,
+          "both_way_acc": 0.02344,
+          "delta_positive_frac": 0.90625
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.05642,
+            "se": 0.01359,
+            "t": 4.152,
+            "p_two_sided": 5.9926e-05
+          },
+          "side_acc": 0.51172,
+          "both_way_acc": 0.02344,
+          "delta_positive_frac": 0.67969
+        }
+      },
+      "masked_sanity": null
+    },
+    "split_ema2_rolesplit_qk_sink_60_4_vm_sinklog_s0": {
+      "n_pairs": 128,
+      "fact_offset": 128,
+      "horizons": {
+        "T1024": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 7.87271,
+            "se": 0.25521,
+            "t": 30.848,
+            "p_two_sided": 7.5966e-61
+          },
+          "side_acc": 0.98438,
+          "both_way_acc": 0.96875,
+          "delta_positive_frac": 1.0
+        },
+        "T2048": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.55159,
+            "se": 0.0512,
+            "t": 10.772,
+            "p_two_sided": 1.278e-19
+          },
+          "side_acc": 0.58203,
+          "both_way_acc": 0.16406,
+          "delta_positive_frac": 1.0
+        },
+        "T4096": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.09494,
+            "se": 0.01027,
+            "t": 9.242,
+            "p_two_sided": 7.1946e-16
+          },
+          "side_acc": 0.52734,
+          "both_way_acc": 0.05469,
+          "delta_positive_frac": 0.98438
+        },
+        "T8192": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.10723,
+            "se": 0.01478,
+            "t": 7.256,
+            "p_two_sided": 3.4953e-11
+          },
+          "side_acc": 0.51562,
+          "both_way_acc": 0.03125,
+          "delta_positive_frac": 0.9375
+        },
+        "T16384": {
+          "delta_cf_log_odds": {
+            "n": 128,
+            "mean": 0.05404,
+            "se": 0.01359,
+            "t": 3.976,
+            "p_two_sided": 0.00012
+          },
+          "side_acc": 0.51172,
+          "both_way_acc": 0.02344,
+          "delta_positive_frac": 0.65625
+        }
+      },
+      "masked_sanity": null
+    }
+  }
+}
