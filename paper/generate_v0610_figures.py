@@ -86,8 +86,8 @@ def make_fig0_arch() -> None:
     # Panel A frame
     axL.add_patch(patches.FancyBboxPatch((0.01, 0.02), 0.98, 0.95, boxstyle="round,pad=0.01,rounding_size=0.02",
                                          facecolor="#FAFBFC", edgecolor="#CBD5E1", lw=0.9))
-    axL.text(0.035, 0.935, "A. Helical State-Gated RoPE in Unmodified FlashAttention-3", fontsize=9.6, fontweight="bold", color="#0F172A")
-    axL.text(0.035, 0.892, "Single-pass Triton ops around stock is_causal=True SDPA (write-once immutable KV cache)", fontsize=7.5, color="#475569")
+    axL.text(0.035, 0.935, "A. Helical State-Gated RoPE in Unmodified FlashAttention-3", fontsize=9.4, fontweight="bold", color="#0F172A")
+    axL.text(0.035, 0.892, "Single-pass Triton ops around stock is_causal=True SDPA (write-once KV cache)", fontsize=7.1, color="#475569")
 
     _box(axL, 0.035, 0.44, 0.13, 0.18, "Input $x_t$\n$(B, T, d)$", "#FFFFFF", "#475569", fs=7.8, bold=True)
     _box(axL, 0.215, 0.62, 0.30, 0.23,
@@ -144,11 +144,11 @@ def make_fig0_arch() -> None:
 
     _box(axR, 0.045, 0.055, 0.91, 0.295,
          "2. Discourse & Ruler Heads ($hk \\geq 1$, $\\lambda\\in[.015,.08]$)\n"
-         "L0-L1 EMA positive floor ($\\varepsilon>0$) guarantees Prop. 2\n"
-         "exponential far-mass decay & prevents 16x aliasing.\n"
-         "Audit (D2b): L2+ linear heads lacked hard $\\varepsilon>0$ floors,\n"
-         "causing 80.5% of 16k interference (fixed in 350M plan).",
-         "#EFF6FF", C_BLUE, "#0F172A", fs=6.35, ha="left")
+         "L0-L1 EMA floors ($\\varepsilon>0$, unconstrained sigmoid) & decay\n"
+         "drive Prop. 2 tail control & prevent 16x aliasing.\n"
+         "12x12 audit: unfloored L2+ linear heads drive non-vaults\n"
+         "($h{=}3..11$, mainly $3..6$) to 80.5% of 16k interference.",
+         "#EFF6FF", C_BLUE, "#0F172A", fs=6.25, ha="left")
 
     fig.savefig(FIG_DIR / "fig0_architecture_schematic.pdf", bbox_inches="tight")
     plt.close(fig)
@@ -211,17 +211,17 @@ def make_fig2_counterfactual() -> None:
     ax2.bar(x, neut_b, width=w, color=C_TEAL, edgecolor="#1E293B", lw=0.5, label="Cal. $X_{0,\\mathrm{neut}}$ Both-Way")
     ax2.bar(x + w, nob_b, width=w, color=C_BLUE, edgecolor="#1E293B", lw=0.5, label="Cal. $X_{0,\\mathrm{nobind}}$ Both-Way")
     for xi, v1, v2 in zip(x, neut_b, nob_b):
-        ax2.text(xi, v1 + 1.5, f"{v1:.1f}", ha="center", va="bottom", fontsize=6.2, fontweight="bold", color=C_TEAL)
-        ax2.text(xi + w, v2 + 1.5, f"{v2:.1f}", ha="center", va="bottom", fontsize=6.0, color=C_BLUE)
+        ax2.text(xi - 0.03, v1 + 1.4, f"{v1:.1f}", ha="center", va="bottom", fontsize=5.9, fontweight="bold", color=C_TEAL)
+        ax2.text(xi + w + 0.04, v2 + 1.4, f"{v2:.1f}", ha="center", va="bottom", fontsize=5.8, color=C_BLUE)
 
-    # Inset text box candidly reporting D1b 2-entity binding boundary
+    # Inset text box candidly reporting 2-entity binding boundary
     r_bind_1k = d1b["split_ema2_rolesplit_qk_60_4_vault_mscale_s0"]["bind_matched_cue"]["T1024"]["delta_cf_doc_clustered"]["mean"]
     r_bind_16k = d1b["split_ema2_rolesplit_qk_60_4_vault_mscale_s0"]["bind_matched_cue"]["T16384"]["delta_cf_doc_clustered"]["mean"]
     ax2.text(0.98, 0.77,
-             f"D1b 2-Entity Binding Boundary:\n"
+             f"2-Entity Binding Boundary:\n"
              f"Role No-V (+vm): $1\\text{{k}}$ $\\Delta_{{bind}}={r_bind_1k:+.3f}$\n"
              f"$16\\text{{k}}$ $\\Delta_{{bind}}={r_bind_16k:+.3f}$ (lexical presence only)",
-             transform=ax2.transAxes, ha="right", va="top", fontsize=6.4, color="#7C2D12",
+             transform=ax2.transAxes, ha="right", va="top", fontsize=6.3, color="#7C2D12",
              bbox=dict(boxstyle="round,pad=0.28", fc="#FFF7ED", ec=C_ORANGE, lw=0.7))
 
     ax2.set_xticks(x)
@@ -279,8 +279,8 @@ def make_fig3_vault_and_c1a() -> None:
     ax2.bar(xb - wb, m_all, width=wb, color=C_SLATE, edgecolor="#1E293B", lw=0.5, label="Mask All ($0{:}12$)")
     ax2.bar(xb, m_v, width=wb, color=C_TEAL, edgecolor="#1E293B", lw=0.5, label="Mask Vault ($0{:}3$)")
     ax2.bar(xb + wb, m_nv, width=wb, color=C_ORANGE, edgecolor="#1E293B", lw=0.5, label="Mask Non-Vault ($3{:}12$)")
-    ax2.annotate("Vault cut 7.3x\n(-0.044 $\\to$ -0.006)\n80.5% left in $h{=}3..6$",
-                 xy=(1.0, -0.006), xytext=(1.55, -0.125), fontsize=6.4, fontweight="bold", color=C_TEAL,
+    ax2.annotate("Vault cut 7.3x\n(-0.044 $\\to$ -0.006)\n80.5% in non-vaults\n($h{=}3..11$, mainly $3..6$)",
+                 xy=(1.0, -0.006), xytext=(1.50, -0.132), fontsize=6.1, fontweight="bold", color=C_TEAL,
                  bbox=dict(boxstyle="round,pad=0.22", fc="#ECFDF5", ec=C_TEAL, lw=0.7),
                  arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9))
     ax2.set_xticks(xb)
@@ -355,15 +355,25 @@ def make_fig4_dekker_and_gqa() -> None:
     ax2.set_yscale("log")
     ax2.set_ylim(1e-3, 1e6)
     ax2.axvline(2.5e4, color=C_SLATE, ls="--", lw=1.0)
-    ax2.text(1.7e4, 2.5e-3, "2-ch parity\n$\\leq 2.5{\\times}10^4$", ha="right", va="bottom", fontsize=6.4, color=C_SLATE, fontweight="bold")
+    ax2.text(1.7e4, 1.5e2, "2-ch parity\n$\\leq 2.5{\\times}10^4$", ha="right", va="center", fontsize=6.4, color=C_SLATE, fontweight="bold",
+             bbox=dict(boxstyle="round,pad=0.18", fc="#FFFFFF", ec="#CBD5E1", lw=0.6))
     ax2.set_xlabel("Clock Scale $\\lambda C_T$")
     ax2.set_ylabel("Backward $dC$ rel. $\\ell_2$ vs. fp64")
     ax2.set_title("(B) H100 FA3 Clock Gradient ($dC$) Stability")
     ax2.legend(loc="upper left", fontsize=6.5, frameon=True, framealpha=0.95)
 
-    # Panel C: 1.17B 16:4 GQA H100 Parity from Table 5 (verified gqa_v21_1p3b_h100_bench.json)
+    # Panel C: 1.17B 16:4 GQA H100 Parity read directly from gqa_v21_1p3b_h100_bench.json
+    gqa_raw = json.loads((RESULTS / "gqa_v21_1p3b_h100_bench.json").read_text())["models_1p3b_gqa"]
+    rb = gqa_raw["standard_gqa_rope"]
+    hb = gqa_raw["helical_gqa_v21"]
     cats = ["Train\n$1\\text{k}$", "Train\n$4\\text{k}$", "Train\n$16\\text{k}$", "CG Dec\n$B{=}1$", "CG Dec\n$B{=}32$"]
-    ratios = [68.7 / 73.2 * 100, 60.2 / 63.3 * 100, 42.7 / 43.5 * 100, 474.6 / 490.4 * 100, 7090.0 / 7229.0 * 100]
+    ratios = [
+        hb["train_T1024"]["tok_per_sec"] / rb["train_T1024"]["tok_per_sec"] * 100.0,
+        hb["train_T4096"]["tok_per_sec"] / rb["train_T4096"]["tok_per_sec"] * 100.0,
+        hb["train_T16384"]["tok_per_sec"] / rb["train_T16384"]["tok_per_sec"] * 100.0,
+        hb["decode_kv4096_B1"]["cudagraph_tok_per_sec"] / rb["decode_kv4096_B1"]["cudagraph_tok_per_sec"] * 100.0,
+        hb["decode_kv4096_B32"]["cudagraph_tok_per_sec"] / rb["decode_kv4096_B32"]["cudagraph_tok_per_sec"] * 100.0,
+    ]
     xc = np.arange(len(cats))
     ax3.axhline(100.0, color="#0F172A", ls="--", lw=0.9)
     bars = ax3.bar(xc, ratios, width=0.58, color=[C_TEAL, C_TEAL, C_TEAL, C_BLUE, C_BLUE], edgecolor="#1E293B", lw=0.6)
