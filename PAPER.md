@@ -174,3 +174,9 @@ Across 8 matched `124.8M` `8:4` GQA speech LMs (`500.17M` fresh `12.5 Hz` `kyuta
 - **Appendix C (Full 14-Arm `124M` Lookup Archive & Extended `4k/8k/16k` Table):** Maps every human-readable ladder name to its exact `bpe_124m.py` code arm (`results/v064_*.json`, `results/reviewer2_v04_closure_124m.json`, `results/decisive_closure_124m.json`).
 - **Appendix D (`OLMo-2-0425-1B` Post-Training Retrofit Boundary & Zero-Shock $\sigma_{\text{logit}}$ Carving):** `1,074×` lower step-0 carving shock vs. DroPE (`+0.0034` nats; `194×`/`294×` on `Qwen3-VL-4B`) and `25M`-token RoPE Lock-In proof (`C16k/T = 0.9625`).
 - **Appendix E (Opt-In 1D Change-of-Variables Jacobian Measure & Physical KV-Eviction Boundary):** Gate `J1` PASS on `127M` Text+Code (`3.3702`, `16.53%` LAMBADA) and Speech Arm 9 (`3.7635` `16k`, `3.861` onset); absolute-threshold Gates `J2/J3` FAILED; softmax shift-invariance relative-threshold diagnostic (`3.08×–3.35×` fixed-$\tau_{\text{rel}}$, `1.50×` matched-budget shift drop on `VB noisy+2s` vs. Sink+Window on dense prose).
+
+---
+
+## Acknowledgments & AI Assistance Disclosure
+
+The author conceived the research program, hypotheses, experimental design, and pre-registered falsification criteria, and takes full responsibility for all claims, proofs, code, and citations in this work. Large language model assistants (Google Gemini, OpenAI ChatGPT, and DeepSeek) were used during development for software engineering and Triton/PyTorch implementation assistance, ablation brainstorming, adversarial pre-submission auditing, and prose/LaTeX editing. All mathematical identities, unit tests, GPU experiment logs, figures, and bibliography entries were independently executed and verified against primary sources and committed raw artifacts.
