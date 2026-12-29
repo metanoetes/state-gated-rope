@@ -3143,37 +3143,6 @@ class CausalBPETransformer(nn.Module):
             "pos": 0,
         }
 
-    def _build_virtual_sink_kv(
-        self,
-        batch_size: int,
-        t_eff: int,
-        device: torch.device,
-        dtype: torch.dtype,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Construct zero-value 14-bit Dekker virtual sink `(k_sink, v_sink)` inside unmodified FA3.
-
-        Because `q_64[..., d-3] == q_64[..., d-1] == s_bf16` (constant across tokens and clocks) while
-        `q_64[..., :d-4]` are rotary channels and `q_64[..., d-4], q_64[..., d-2]` hold `-z_m`, placing
-        `(u_hi, u_lo)` with `u = (sqrt(d_head) / s_bf16) * b_h` in `k_sink[..., d-3]` and `k_sink[..., d-1]`
-        (and zeros everywhere else) yields exact dot product `<q_m, k_sink> / sqrt(d_head) == b_h` with
-        zero rotary oscillation, zero clock decay, and exact 1.0x autograd gradient wrt `sink_logit`.
-        """
-        u_scale = self._sink_u_scale
-        b_eff = self.sink_logit.float()
-        if self.sink_log_scale and self.n_vault_heads > 0 and t_eff > self.sink_orig_max_len:
-            bonus = float(self.sink_log_coeff) * math.log(float(t_eff) / float(self.sink_orig_max_len))
-            v_mask = torch.zeros_like(b_eff)
-            v_mask[: self.n_vault_heads] = bonus
-            b_eff = b_eff + v_mask
-        u = b_eff * u_scale
-        u_hi = u.detach().to(dtype)
-        u_lo = (u - u_hi.float()).to(dtype)
-        k_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
-        k_sink[:, :, 0, self.d_head - 3] = u_hi.view(1, self.n_heads)
-        k_sink[:, :, 0, self.d_head - 1] = u_lo.view(1, self.n_heads)
-        v_sink = torch.zeros((batch_size, self.n_heads, 1, self.d_head), device=device, dtype=dtype)
-        return k_sink, v_sink
-
     def forward_with_kv_cache(
         self,
         idx: torch.Tensor,

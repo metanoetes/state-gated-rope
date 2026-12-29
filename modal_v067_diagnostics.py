@@ -445,13 +445,15 @@ def _attn_forward_masked_local_rebasable(
             g, _, _ = attn.ema_gate(x)
     else:
         g = torch.sigmoid(attn.unary_gate(x).float()).transpose(1, 2)
-    clock = torch.cumsum(g, dim=-1)
     if rebase_local_clock and 0 < local_start < T:
-        # Subtract constant anchor C_{local_start-1} strictly inside the isolated local block [local_start:T]:
-        # exact mathematical identity for relative differences C_m - C_n within [local_start:T],
-        # while eliminating any constant ΔC shift propagated from prefix [0:local_start) into bf16/trig rounding!
-        clock = clock.clone()
-        clock[:, :, local_start:] = clock[:, :, local_start:] - clock[:, :, local_start - 1 : local_start]
+        # Compute local cumsum independently on [local_start:T] rather than subtracting C_{local_start-1}
+        # post-cumsum: eliminates fp32 ULP cancellation (~5e-4 at C_{14335} ~ 6k-12k) while staying
+        # mathematically identical for every relative difference C_m - C_n within [local_start:T].
+        clock_pre = torch.cumsum(g[:, :, :local_start], dim=-1)
+        clock_loc = torch.cumsum(g[:, :, local_start:], dim=-1)
+        clock = torch.cat([clock_pre, clock_loc], dim=-1)
+    else:
+        clock = torch.cumsum(g, dim=-1)
     lambdas = F.softplus(attn.spiral_eta.float())
     q_64, k_64, v_64 = _fused_qkv_dekker_60_4_qk_fwd_op(qkv_184, clock, lambdas, attn.inv_freq)
     q_64 = attn._apply_vault_query_mscale(q_64, 0)
@@ -1240,11 +1242,47 @@ if HAS_MODAL:
         fw_vol.commit()
         return {"d1": d1_payload, "d2": d2_payload}
 
+    @app.function(
+        image=image,
+        gpu="H100",
+        volumes={"/fw_cache": fw_vol},
+        timeout=600,
+    )
+    def run_v0610_d1c_cumsum_fix_h100() -> Dict[str, Any]:
+        """Fast (~$0.10) H100 verification of independent local cumsum fix for D1c (resolving the ~3e-4 residual)."""
+        import tiktoken
+
+        t0 = time.time()
+        fw_vol.reload()
+        enc = tiktoken.get_encoding("gpt2")
+        docs_16k = np.load(Path("/fw_cache/fineweb_edu_gpt2/val_single_doc_16k_n64.npy"))
+        suite = build_clean_counterfactual_suite(docs_16k, enc, horizons=(1024, 2048, 4096, 8192, 16384), n_pairs=128, fact_offset=128)
+        ckpt_dir = Path("/fw_cache/checkpoints")
+        p = ckpt_dir / "split_ema2_rolesplit_qk_60_4_124m_7630steps_s0.pt"
+        m = _load_124m_ckpt(p, "split_ema2_rolesplit_qk_60_4", "cuda")
+        m.set_vault_mscale(True, orig_max_len=1024, coeff=0.1)
+        d1c_res = evaluate_d1c_fp32_masked_sanity(m, docs_16k, suite, n_check=64, device="cuda")
+        wall = round(time.time() - t0, 2)
+        est_usd = round(wall * H100_RATE_PER_SEC, 4)
+        print(f"[v0.6.10 D1c Cumsum-Fix] Done in {wall}s (~${est_usd}): {json.dumps(d1c_res['modes'])}", flush=True)
+        return {
+            "experiment": "v0610_d1c_independent_local_cumsum",
+            "wall_sec": wall,
+            "estimated_usd": est_usd,
+            "d1c_fp32_masked_sanity": d1c_res,
+        }
+
     @app.local_entrypoint()
-    def main() -> None:
-        out = run_v067_diagnostics_h100.remote()
+    def main(d1c_only: bool = False) -> None:
         res_dir = _REPO_DIR / "results"
         res_dir.mkdir(parents=True, exist_ok=True)
+        if d1c_only:
+            out = run_v0610_d1c_cumsum_fix_h100.remote()
+            p = res_dir / "v0610_d1c_independent_cumsum.json"
+            p.write_text(json.dumps(out, indent=2) + "\n")
+            print(f"Saved {p} ({p.stat().st_size:,} bytes)")
+            return
+        out = run_v067_diagnostics_h100.remote()
         p1 = res_dir / "v067_counterfactual_calibration.json"
         p2 = res_dir / "v067_vault_attention_audit.json"
         p1.write_text(json.dumps(out["d1"], indent=2))

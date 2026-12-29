@@ -1,0 +1,62 @@
+{
+  "experiment": "v0610_d1c_independent_local_cumsum",
+  "wall_sec": 90.51,
+  "estimated_usd": 0.1081,
+  "d1c_fp32_masked_sanity": {
+    "T": 16384,
+    "local_start": 14336,
+    "n_checked": 64,
+    "modes": {
+      "bf16_raw_clock": {
+        "max_abs_delta_cf": 0.0234375,
+        "mean_abs_delta_cf": 0.0058136061,
+        "signed_mean_delta_cf": 0.00074767321,
+        "max_abs_vocab_logit_diff": 0.125,
+        "nonzero_count": 38,
+        "passed_1e4": false,
+        "passed_1e5": false,
+        "passed_1e6": false
+      },
+      "bf16_rebased_clock": {
+        "max_abs_delta_cf": 0.03125,
+        "mean_abs_delta_cf": 0.0046386868,
+        "signed_mean_delta_cf": 0.00085447729,
+        "max_abs_vocab_logit_diff": 0.09375,
+        "nonzero_count": 35,
+        "passed_1e4": false,
+        "passed_1e5": false,
+        "passed_1e6": false
+      },
+      "fp32_raw_clock": {
+        "max_abs_delta_cf": 0.00034427643,
+        "mean_abs_delta_cf": 8.6843967e-05,
+        "signed_mean_delta_cf": -1.2040138e-05,
+        "max_abs_vocab_logit_diff": 0.0016024113,
+        "nonzero_count": 64,
+        "passed_1e4": false,
+        "passed_1e5": false,
+        "passed_1e6": false
+      },
+      "fp32_rebased_clock": {
+        "max_abs_delta_cf": 2.4318695e-05,
+        "mean_abs_delta_cf": 6.2137842e-06,
+        "signed_mean_delta_cf": 1.7136335e-06,
+        "max_abs_vocab_logit_diff": 0.00026655197,
+        "nonzero_count": 61,
+        "passed_1e4": true,
+        "passed_1e5": false,
+        "passed_1e6": false
+      },
+      "fp32_reset_ema_and_clock": {
+        "max_abs_delta_cf": 0.0,
+        "mean_abs_delta_cf": 0.0,
+        "signed_mean_delta_cf": 0.0,
+        "max_abs_vocab_logit_diff": 0.0,
+        "nonzero_count": 0,
+        "passed_1e4": true,
+        "passed_1e5": true,
+        "passed_1e6": true
+      }
+    }
+  }
+}

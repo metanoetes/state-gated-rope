@@ -12,21 +12,6 @@ Anonymous.
   distance filter.
 \newblock OpenReview preprint (ICLR 2027 submission), 2026.
 
-\bibitem{bai2025qwen3vl}
-Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng,
-  Lianghao Deng, Wei Ding, Chang Gao, Chunjiang Ge, Wenbin Ge, Zhifang Guo,
-  Qidong Huang, Jie Huang, Fei Huang, Binyuan Hui, Shutong Jiang, Zhaohai Li,
-  Mingsheng Li, Mei Li, Kaixin Li, Zicheng Lin, Junyang Lin, Xuejing Liu,
-  Jiawei Liu, Chenglong Liu, Yang Liu, Dayiheng Liu, Shixuan Liu, Dunjie Lu,
-  Ruilin Luo, Chenxu Lv, Rui Men, Lingchen Meng, Xuancheng Ren, Xingzhang Ren,
-  Sibo Song, Yuchong Sun, Jun Tang, Jianhong Tu, Jianqiang Wan, Peng Wang,
-  Pengfei Wang, Qiuyue Wang, Yuxuan Wang, Tianbao Xie, Yiheng Xu, Haiyang Xu,
-  Jin Xu, Zhibo Yang, Mingkun Yang, Jianxin Yang, An~Yang, Bowen Yu, Fei Zhang,
-  Hang Zhang, Xi~Zhang, Bo~Zheng, Humen Zhong, Jingren Zhou, Fan Zhou, Jing
-  Zhou, Yuanzhi Zhu, and Ke~Zhu.
-\newblock {Qwen3-VL} technical report.
-\newblock {\em arXiv preprint arXiv:2511.21631}, 2025.
-
 \bibitem{dao2023flashattention2}
 Tri Dao.
 \newblock {FlashAttention-2}: Faster attention with better parallelism and work
@@ -39,12 +24,6 @@ Tri Dao.
 \newblock {DeepSeek-V2}: A strong, economical, and efficient mixture-of-experts
   language model.
 \newblock {\em arXiv preprint arXiv:2405.04434}, 2024.
-
-\bibitem{defossez2024moshi}
-Alexandre D{\'e}fossez, Laurent Mazar{\'e}, Manu Orsini, Am{\'e}lie Royer,
-  Patrick P{\'e}rez, Herv{\'e} J{\'e}gou, Edouard Grave, and Neil Zeghidour.
-\newblock {Moshi}: a speech-text foundation model for real-time dialogue.
-\newblock {\em arXiv preprint arXiv:2410.00037}, 2024.
 
 \bibitem{dekker1971floating}
 Theodorus~J. Dekker.
@@ -99,14 +78,6 @@ Amirhossein Kazemnejad, Inkit Padhi, Karthikeyan Natesan~Ramamurthy, Payel Das,
 \newblock The impact of positional encoding on length generalization in
   transformers.
 \newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
-  2023.
-
-\bibitem{kwon2023vllm}
-Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
-  Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica.
-\newblock Efficient memory management for large language model serving with
-  {PagedAttention}.
-\newblock In {\em ACM SIGOPS Symposium on Operating Systems Principles (SOSP)},
   2023.
 
 \bibitem{li2026fix}
