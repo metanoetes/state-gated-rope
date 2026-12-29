@@ -146,6 +146,15 @@ Ofir Press, Noah~A. Smith, and Mike Lewis.
 \newblock In {\em International Conference on Learning Representations (ICLR)},
   2022.
 
+\bibitem{qiu2025gated}
+Zihan Qiu, Zekun Wang, Bo~Zheng, Zeyu Huang, Kaiyue Wen, Songlin Yang, Rui Men,
+  Le~Yu, Fei Huang, Suozhi Huang, Dayiheng Liu, Jingren Zhou, and Junyang Lin.
+\newblock Gated attention for large language models: Non-linearity, sparsity,
+  and attention-sink-free.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2025.
+\newblock arXiv:2505.06708.
+
 \bibitem{shah2024flashattention3}
 Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri
   Dao.
