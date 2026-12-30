@@ -151,8 +151,9 @@ def make_fig0_arch() -> None:
          "#EFF6FF", C_BLUE, "#0F172A", fs=6.25, ha="left")
 
     fig.savefig(FIG_DIR / "fig0_architecture_schematic.pdf", bbox_inches="tight")
+    fig.savefig(FIG_DIR / "fig0_architecture_schematic.svg", bbox_inches="tight")
     plt.close(fig)
-    print(f"Saved {FIG_DIR / 'fig0_architecture_schematic.pdf'}")
+    print(f"Saved {FIG_DIR / 'fig0_architecture_schematic.pdf'} (+ .svg)")
 
 
 def make_fig2_counterfactual() -> None:
@@ -189,7 +190,7 @@ def make_fig2_counterfactual() -> None:
     ax1.set_title("(A) Zero-Adaptation Counterfactual Fact Recall ($n{=}128$ Pairs)")
     ax1.legend(loc="lower left", fontsize=6.8, frameon=True, framealpha=0.95, ncol=1)
     ax1.annotate("63.3% (81/128)\nvs 4.7% Static Q/K\n($p=5.3{\\times}10^{-23}$)",
-                 xy=(16384, 63.3), xytext=(4500, 48), fontsize=6.8, fontweight="bold", color=C_TEAL,
+                 xy=(16384, 63.3), xytext=(6400, 82), fontsize=6.5, fontweight="bold", color=C_TEAL,
                  bbox=dict(boxstyle="round,pad=0.22", fc="#ECFDF5", ec=C_TEAL, lw=0.7),
                  arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9))
 
@@ -280,15 +281,15 @@ def make_fig3_vault_and_c1a() -> None:
     ax2.bar(xb, m_v, width=wb, color=C_TEAL, edgecolor="#1E293B", lw=0.5, label="Mask Vault ($0{:}3$)")
     ax2.bar(xb + wb, m_nv, width=wb, color=C_ORANGE, edgecolor="#1E293B", lw=0.5, label="Mask Non-Vault ($3{:}12$)")
     ax2.annotate("Vault cut 7.3x\n(-0.044 $\\to$ -0.006)\n80.5% in non-vaults\n($h{=}3..11$, mainly $3..6$)",
-                 xy=(1.0, -0.006), xytext=(1.50, -0.132), fontsize=6.1, fontweight="bold", color=C_TEAL,
+                 xy=(1.0, -0.006), xytext=(-0.38, -0.148), fontsize=6.1, fontweight="bold", color=C_TEAL,
                  bbox=dict(boxstyle="round,pad=0.22", fc="#ECFDF5", ec=C_TEAL, lw=0.7),
-                 arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9))
+                 arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9, connectionstyle="arc3,rad=-0.12"))
     ax2.set_xticks(xb)
     ax2.set_xticklabels([a[0] for a in m_keys], fontsize=7.0)
-    ax2.set_ylim(-0.155, 0.025)
+    ax2.set_ylim(-0.158, 0.056)
     ax2.set_ylabel("All-Target $\\Delta$NLL (Mask$-$Intact)")
     ax2.set_title("(B) Fixed-$16\\text{k}$ Head-Selective Masking", pad=12)
-    ax2.legend(loc="lower left", fontsize=6.3, frameon=True, framealpha=0.95)
+    ax2.legend(loc="upper center", ncol=2, fontsize=5.9, frameon=True, framealpha=0.95, columnspacing=0.8, handletextpad=0.4)
 
     # Panel C: C1a Frozen-QK Value-Phase Jitter Curve (sigma = 0, 0.25, 0.5, 1.0, pi)
     sig_keys = [
@@ -347,8 +348,9 @@ def make_fig4_dekker_and_gqa() -> None:
     ax1.set_ylabel("Forward Output rel. $\\ell_2$ vs. fp64")
     ax1.set_title("(A) H100 FA3 Forward Output Precision")
     ax1.legend(loc="center left", fontsize=6.6, frameon=True, framealpha=0.95)
-    ax1.annotate("Single-bf16 fails\n(rel $\\ell_2=0.52$ at $10^3$)", xy=(1000, 0.52), xytext=(15, 0.22),
-                 fontsize=6.4, color=C_RED, fontweight="bold",
+    ax1.annotate("Single-bf16 fails\n(rel $\\ell_2=0.52$ at $10^3$)", xy=(1000, 0.52), xytext=(38, 0.095),
+                 fontsize=6.3, color=C_RED, fontweight="bold",
+                 bbox=dict(boxstyle="round,pad=0.18", fc="#FEF2F2", ec=C_RED, lw=0.65),
                  arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85))
 
     ax2.set_xscale("log")

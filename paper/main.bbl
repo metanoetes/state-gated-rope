@@ -25,6 +25,12 @@ Tri Dao.
   language model.
 \newblock {\em arXiv preprint arXiv:2405.04434}, 2024.
 
+\bibitem{defossez2024moshi}
+Alexandre D{\'e}fossez, Laurent Mazar{\'e}, Manu Orsini, Am{\'e}lie Royer,
+  Patrick P{\'e}rez, Herv{\'e} J{\'e}gou, Edouard Grave, and Neil Zeghidour.
+\newblock {Moshi}: a speech-text foundation model for real-time dialogue.
+\newblock {\em arXiv preprint arXiv:2410.00037}, 2024.
+
 \bibitem{dekker1971floating}
 Theodorus~J. Dekker.
 \newblock A floating-point technique for extending the available precision.
@@ -111,6 +117,15 @@ Denis Paperno, Germ{\'a}n Kruszewski, Angeliki Lazaridou, Ngoc~Quan Pham,
 \newblock The {LAMBADA} dataset: Word prediction requiring a broad discourse
   context.
 \newblock In {\em Association for Computational Linguistics (ACL)}, 2016.
+
+\bibitem{penedo2024fineweb}
+Guilherme Penedo, Hynek Kydl{\'i}{\v{c}}ek, Loubna Ben~Allal, Anton Lozhkov,
+  Margaret Mitchell, Colin Raffel, Leandro von Werra, and Thomas Wolf.
+\newblock The {FineWeb} datasets: Decanting the web for the finest text data at
+  scale.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)
+  Datasets and Benchmarks Track}, 2024.
+\newblock arXiv:2406.17557.
 
 \bibitem{peng2023yarn}
 Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Shippole.
