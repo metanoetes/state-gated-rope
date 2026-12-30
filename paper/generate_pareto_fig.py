@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Figure 2 for the TMLR manuscript directly from committed JSON results."""
+"""Generate Figure 2 (paper/figures/fig2_pareto_and_selective_rope.pdf) directly from committed JSON results."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 OUT_PDF = Path(__file__).resolve().parent / "figures" / "fig2_pareto_and_selective_rope.pdf"
 
-d_c1b = json.loads((REPO / "results" / "v066_position_matched_2k_16k.json").read_text())
+d_c1b = json.loads((REPO / "results" / "v068_strict_2k_unified_c1b.json").read_text())
 d_d1 = json.loads((REPO / "results" / "v067_counterfactual_calibration.json").read_text())
 d_d2 = json.loads((REPO / "results" / "v067_vault_attention_audit.json").read_text())
 d_p3 = json.loads((REPO / "results" / "phase3a_scout_s0_h100.json").read_text())
@@ -58,31 +58,31 @@ pts = [
         "Prop-2 Floor 3-Vault (+vm)",
         d_p3["arms"]["p2floor_3v"]["c1b_vm"]["buckets"]["all_target"]["paired_trunc2k_minus_intact"]["mean"],
         d_p3["arms"]["p2floor_3v"]["d1a_vm"]["T16384"]["cal_neutral"]["both_way_acc"] * 100,
-        "#1b9e77", "D", (-8, 5), "right", True,
+        "#1b9e77", "D", (-8, 6), "right", True,
     ),
     (
         "Prop-2 Floor 2-Vault (+vm)",
         d_p3["arms"]["p2floor_2v"]["c1b_vm"]["buckets"]["all_target"]["paired_trunc2k_minus_intact"]["mean"],
         d_p3["arms"]["p2floor_2v"]["d1a_vm"]["T16384"]["cal_neutral"]["both_way_acc"] * 100,
-        "#1b9e77", "s", (-8, 2), "right", False,
+        "#1b9e77", "s", (-8, 12), "right", False,
     ),
     (
         "FoX",
         d_c1b["models"]["fox_dekker_scalar_s0"]["buckets"]["all_target"]["paired_trunc2k_minus_intact"]["mean"],
         d_d1["d1a_calibrated_single_fact"]["fox_dekker_scalar_s0"]["T16384"]["cal_neutral"]["both_way_acc"] * 100,
-        "#d95f02", "^", (7, 3), "left", False,
+        "#d95f02", "^", (6, 5), "left", False,
     ),
     (
         "Selective RoPE + FoX",
         d_p3["arms"]["selective_rope_fox"]["c1b_raw"]["buckets"]["all_target"]["paired_trunc2k_minus_intact"]["mean"],
         d_p3["arms"]["selective_rope_fox"]["d1a_raw"]["T16384"]["cal_neutral"]["both_way_acc"] * 100,
-        "#e7298a", "P", (-7, -10), "right", True,
+        "#e7298a", "P", (-8, -10), "right", True,
     ),
     (
         "Static Q/K",
         d_c1b["models"]["static_hetero_dekker_qk_60_4_s0"]["buckets"]["all_target"]["paired_trunc2k_minus_intact"]["mean"],
         d_d1["d1a_calibrated_single_fact"]["static_hetero_dekker_qk_60_4_s0"]["T16384"]["cal_neutral"]["both_way_acc"] * 100,
-        "#7570b3", "X", (-4, 11), "center", False,
+        "#7570b3", "X", (-7, 0), "right", False,
     ),
     (
         "Static +V\n(train-cal)",
@@ -177,7 +177,7 @@ ax.bar(heads - w / 2, dm_before, width=w, color="#d95f02", alpha=0.85, label="Un
 ax.bar(heads + w / 2, dm_after, width=w, color="#0b7285", alpha=0.90, label="Prop-2 Floored 3-Vault (+vm)", zorder=3)
 
 ax.text(1.0, 0.89, "Vaults\n(0–2)", ha="center", va="top", fontsize=6.8, color="#087f5b", fontweight="bold")
-ax.text(4.6, 0.89, "Shadow (3–6)\n150× ↓", ha="center", va="top", fontsize=6.8, color="#d9480f", fontweight="bold")
+ax.text(4.6, 0.89, "Shadow (3–6)\n148× ↓", ha="center", va="top", fontsize=6.8, color="#d9480f", fontweight="bold")
 ax.text(9.2, 0.89, "Fast Rulers\n(7–11)", ha="center", va="top", fontsize=6.8, color="#495057")
 
 ax.set_xticks(heads)

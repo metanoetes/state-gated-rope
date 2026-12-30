@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software or reference this manuscript, please cite it as below."
+type: software
+title: "Helical State-Gated RoPE: Event-Driven Clocks, Value Transport, and the Retention-Interference Frontier"
+version: "0.7.0"
+date-released: "2026-12-30"
+license: MIT
+authors:
+  - family-names: Wei
+    given-names: Peter
+    email: contact@peterwei.org
+    website: "https://peterwei.org"
+repository-code: "https://github.com/metanoetes/state-gated-rope"
+url: "https://peterwei.org"
+abstract: >-
+  Helical State-Gated RoPE replaces fixed-index rotary phases with causal
+  streaming event clocks (EMA cosine-novelty in shallow layers paired with
+  O(1)-state linear residual clocks in deeper layers), 14-bit Dekker
+  double-bf16 helical far-mass damping, Proposition-2 role-split vault and
+  ruler heads, and optional orthogonal Value phase transport inside 100%
+  unmodified Hopper FlashAttention-3 with write-once KV caches. The archive
+  includes fused Triton and JAX/Pallas kernels, pre-registered protocols, raw
+  experimental logs across 81 synthetic models, 32 matched 124M FineWeb-Edu
+  runs (16.1B tokens), a 127M prose+code GQA pilot (2.0B tokens), and 9 speech
+  codec language models (4.5B tokens; 22.6B total LM tokens), together with the
+  16-page canonical preprint.
+keywords:
+  - rotary position embeddings
+  - RoPE
+  - FlashAttention
+  - long-context transformers
+  - state-gated attention
+  - Dekker floating-point arithmetic
+  - value rotation
+  - speech codec language models

@@ -1,0 +1,5 @@
+# Exclude internal grant scaffolding and agent verification tooling from release/Zenodo source archives
+GRANT_UPDATE_AND_FRESH_PACKETS.md export-ignore
+GRANT_SUBMISSION_READY.md export-ignore
+COMPUTE_GRANT_PITCH.md export-ignore
+.agents/ export-ignore
