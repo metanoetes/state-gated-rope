@@ -190,7 +190,7 @@ def make_fig2_counterfactual() -> None:
     ax1.set_title("(A) Zero-Adaptation Counterfactual Fact Recall ($n{=}128$ Pairs)")
     ax1.legend(loc="lower left", fontsize=6.8, frameon=True, framealpha=0.95, ncol=1)
     ax1.annotate("63.3% (81/128)\nvs 4.7% Static Q/K\n($p=5.3{\\times}10^{-23}$)",
-                 xy=(16384, 63.3), xytext=(6400, 82), fontsize=6.5, fontweight="bold", color=C_TEAL,
+                 xy=(16384, 63.3), xytext=(7800, 86), fontsize=6.5, fontweight="bold", color=C_TEAL,
                  bbox=dict(boxstyle="round,pad=0.22", fc="#ECFDF5", ec=C_TEAL, lw=0.7),
                  arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9))
 
@@ -242,8 +242,8 @@ def make_fig3_vault_and_c1a() -> None:
     d2 = json.loads((RESULTS / "v067_vault_attention_audit.json").read_text())["models"]
     c1a = json.loads((RESULTS / "v066_causal_vphase_perturbation.json").read_text())["modes_16k"]
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(12.2, 3.85), gridspec_kw={"width_ratios": [1.22, 1.0, 1.0]})
-    fig.subplots_adjust(wspace=0.45)
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(12.4, 3.85), gridspec_kw={"width_ratios": [1.22, 1.0, 1.0]})
+    fig.subplots_adjust(wspace=0.49)
 
     # Panel A: 12x12 distant attention mass heatmap for Role-Split No-V (+vm)
     mat = np.array(d2["split_ema2_rolesplit_qk_60_4_vault_mscale_s0"]["d2a_attention_mass"]["buckets"]["all_target"]["dist_mass_12x12"])
@@ -315,7 +315,7 @@ def make_fig3_vault_and_c1a() -> None:
     ax3.set_title("(C) Frozen-Q/K Value-Phase Jitter", pad=12)
     ax3.legend(loc="lower left", fontsize=6.5, frameon=True, framealpha=0.95)
     ax3.annotate("Monotonic collapse\n$+0.108 \\to -0.026$",
-                 xy=(4, bi_y[-1]), xytext=(1.9, 0.015), fontsize=6.5, fontweight="bold", color=C_RED,
+                 xy=(4, bi_y[-1]), xytext=(1.20, 0.015), fontsize=6.5, fontweight="bold", color=C_RED,
                  bbox=dict(boxstyle="round,pad=0.2", fc="#FEF2F2", ec=C_RED, lw=0.7),
                  arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.9))
 
@@ -348,7 +348,7 @@ def make_fig4_dekker_and_gqa() -> None:
     ax1.set_ylabel("Forward Output rel. $\\ell_2$ vs. fp64")
     ax1.set_title("(A) H100 FA3 Forward Output Precision")
     ax1.legend(loc="center left", fontsize=6.6, frameon=True, framealpha=0.95)
-    ax1.annotate("Single-bf16 fails\n(rel $\\ell_2=0.52$ at $10^3$)", xy=(1000, 0.52), xytext=(38, 0.095),
+    ax1.annotate("Single-bf16 fails\n(rel $\\ell_2=0.52$ at $10^3$)", xy=(1000, 0.52), xytext=(125, 0.145),
                  fontsize=6.3, color=C_RED, fontweight="bold",
                  bbox=dict(boxstyle="round,pad=0.18", fc="#FEF2F2", ec=C_RED, lw=0.65),
                  arrowprops=dict(arrowstyle="->", color=C_RED, lw=0.85))
