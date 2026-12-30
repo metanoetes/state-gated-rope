@@ -4,6 +4,14 @@ type: software
 title: "Helical State-Gated RoPE: Event-Driven Clocks, Value Transport, and the Retention-Interference Frontier"
 version: "0.7.0"
 date-released: "2026-12-30"
+doi: "10.5281/zenodo.25788445"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25788445"
+    description: "Zenodo Concept DOI (resolves to all versions)"
+  - type: doi
+    value: "10.5281/zenodo.25788446"
+    description: "Zenodo Version DOI for v0.7.0"
 license: MIT
 authors:
   - family-names: Wei
