@@ -138,6 +138,7 @@ def build_prefix_utilization_masks(
     target_len: int = 1024,
     local_len: int = 1024,
     top_k_common: int = 200,
+    strict_2k_exclusion: bool = True,
 ) -> Dict[str, Any]:
     """Precompute mutually comparable distant-repeat & distant-bigram masks on the final `target_len` predictions.
 
@@ -145,6 +146,12 @@ def build_prefix_utilization_masks(
       - `distant_prefix`: indices `[0, T - local_len - target_len)` (e.g., `0..14,335`)
       - `local_context`:  indices `[T - local_len - target_len, T - target_len)` (e.g., `14,336..15,359`)
       - `target_slice`:   input indices `[T - target_len, T)` predicting `y = doc[T - target_len + 1 : T + 1]`
+
+    When `strict_2k_exclusion=True` (default), `loc_win` spans the entire retained suffix
+    `doc[local_start : t + 1]` so no token or bigram accessible to the `2k` truncated or
+    `Mask2k` controls can enter `distant_only_*`. Setting `strict_2k_exclusion=False`
+    reproduces the historical `v0.6.4–v0.6.7` fixed `local_len`-transition lookback
+    `doc[t - local_len : t + 1]`.
     """
     n_docs, cols = docs_arr.shape
     seq_len = cols - 1
@@ -171,7 +178,7 @@ def build_prefix_utilization_masks(
             t = target_start + j
             x_t = int(doc[t])
             y_t = int(doc[t + 1])
-            loc_win = doc[t - local_len : t + 1]
+            loc_win = doc[local_start : t + 1] if strict_2k_exclusion else doc[t - local_len : t + 1]
             if y_t in dist_tokens:
                 if y_t not in loc_win:
                     m_dist_uni[d, j] = True

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,10 +12,14 @@ import numpy as np
 import pytest
 import torch
 
-# Make sibling `gauge-rope` importable for direct PyTorch vs. JAX numerical parity checks
-GAUGE_ROPE_ROOT = Path("/Users/peterwei/wokshop/gauge-rope")
-if GAUGE_ROPE_ROOT.exists() and str(GAUGE_ROPE_ROOT) not in sys.path:
-    sys.path.insert(0, str(GAUGE_ROPE_ROOT))
+# Optional cross-repo PyTorch parity checks use `gauge-rope` when installed,
+# passed via `GAUGE_ROPE_ROOT`, or present as an adjacent sibling checkout.
+_env_gauge_root = os.environ.get("GAUGE_ROPE_ROOT")
+_sibling_gauge_root = Path(__file__).resolve().parents[2] / "gauge-rope"
+for _candidate in (Path(_env_gauge_root) if _env_gauge_root else None, _sibling_gauge_root):
+    if _candidate is not None and _candidate.exists() and str(_candidate) not in sys.path:
+        sys.path.insert(0, str(_candidate))
+        break
 
 from state_gated_rope.jax_graded_gqa_128 import (
     JaxGradedGQA128Config,
@@ -41,8 +46,20 @@ def test_jax_quat_cayley2_noncommutative_and_unit_norm() -> None:
     assert comm_diff > 0.5, f"Expected strong non-commutativity, got {comm_diff}"
 
 
-def test_jax_quat_scan_long_horizon_unit_norm_and_pytorch_grad_parity() -> None:
-    from gauge_rope.graded_124m import fast_cayley_quat_scan
+def test_jax_quat_scan_long_horizon_unit_norm() -> None:
+    rng = np.random.default_rng(7)
+    omega_long = jnp.asarray(rng.normal(0.0, 0.5, size=(1, 1, 4, 2048, 3)).astype(np.float32))
+    g_long = jax_fast_cayley_quat_scan(omega_long)
+    norm_err = float(jnp.max(jnp.abs(jnp.linalg.norm(g_long, axis=-1) - 1.0)))
+    assert norm_err < 1e-5, f"Long-horizon unit norm drift: {norm_err}"
+
+
+def test_jax_quat_scan_pytorch_grad_parity() -> None:
+    graded_124m = pytest.importorskip(
+        "gauge_rope.graded_124m",
+        reason="Optional cross-repo PyTorch parity check requires sibling/installed `gauge-rope` (set GAUGE_ROPE_ROOT).",
+    )
+    fast_cayley_quat_scan = graded_124m.fast_cayley_quat_scan
 
     rng = np.random.default_rng(7)
     omega_np = rng.normal(0.0, 0.6, size=(2, 1, 31, 64, 3)).astype(np.float32)
@@ -67,16 +84,14 @@ def test_jax_quat_scan_long_horizon_unit_norm_and_pytorch_grad_parity() -> None:
     assert fwd_err < 2e-6, f"Scan forward mismatch: {fwd_err}"
     assert bwd_err < 1e-5, f"Scan backward mismatch: {bwd_err}"
 
-    # Long-horizon unit norm stability at T = 2048
-    omega_long = jnp.asarray(rng.normal(0.0, 0.5, size=(1, 1, 4, 2048, 3)).astype(np.float32))
-    g_long = jax_fast_cayley_quat_scan(omega_long)
-    norm_err = float(jnp.max(jnp.abs(jnp.linalg.norm(g_long, axis=-1) - 1.0)))
-    assert norm_err < 1e-5, f"Long-horizon unit norm drift: {norm_err}"
-
 
 @pytest.mark.parametrize("d_model,n_heads,n_kv_heads", [(512, 4, 4), (1024, 8, 4)])
 def test_pytorch_to_jax_graded_gqa128_fwd_and_grad_parity(d_model: int, n_heads: int, n_kv_heads: int) -> None:
-    from gauge_rope.graded_gqa_128 import GradedGaugeGQAAttention128
+    graded_gqa_128 = pytest.importorskip(
+        "gauge_rope.graded_gqa_128",
+        reason="Optional cross-repo PyTorch parity check requires sibling/installed `gauge-rope` (set GAUGE_ROPE_ROOT).",
+    )
+    GradedGaugeGQAAttention128 = graded_gqa_128.GradedGaugeGQAAttention128
 
     torch.manual_seed(42)
     pt_attn = GradedGaugeGQAAttention128(
