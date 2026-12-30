@@ -1,0 +1,352 @@
+\documentclass[10pt]{article}
+\usepackage{tmlr}
+% Uncomment for camera-ready / arXiv preprint versions:
+% \usepackage[accepted]{tmlr}
+% \usepackage[preprint]{tmlr}
+
+\usepackage{amsmath,amssymb,amsfonts,amsthm,bm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{enumitem}
+\usepackage{placeins}
+\usepackage{microtype}
+
+\setlength{\emergencystretch}{3.0em}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\title{Helical State-Gated RoPE: Event-Driven Clocks,\\Value Transport, and the Retention--Interference Frontier}
+
+\author{\name Anonymous Author \email anonymous@example.org \\
+\addr Anonymous Affiliation}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Rotary Position Embeddings (\texttt{RoPE}) advance attention phase uniformly by token index, spending rotational horizon identically on redundant boilerplate or noisy pauses and on meaningful state transitions. We introduce \textbf{Helical State-Gated RoPE}, an adaptive positional mechanism executing inside \textbf{100\% unmodified Hopper FlashAttention-3} with write-once KV caches ($93.9\%\text{--}98.1\%$ of matched \texttt{RoPE} speed at $1.17\text{B}$ GQA). Each head (or KV group) tracks a causal streaming event clock---an $O(\log T)$ exponential moving average (EMA) cosine-novelty detector in shallow layers paired with $O(1)$-state linear residual clocks in deeper layers---coupled to 14-bit Dekker double-\texttt{bf16} helical far-mass damping, role-split zero-floor vault and high-floor ruler heads derived from a formal far-mass versus pause bound, and optional orthogonal Value phase transport. Across $81$ parameter-matched synthetic models, $32$ matched $124\text{M}$ \texttt{FineWeb-Edu} language models ($16.1\text{B}$ tokens, $T_{\mathrm{train}}{=}1{,}024$), a $127\text{M}$ mixed prose-and-code GQA pilot, and $8$ matched $124.8\text{M}$ speech codec language models ($4.0\text{B}$ tokens), our experiments isolate four bounded findings: (1)~synthetic factorials show strong super-additive \emph{Clock $\times$ Value-Rotation} gains ($+13.0\text{ to }+54.3\text{ pp}$ on multi-query recall and dense KV overwrite), whereas at $124\text{M}$ language modeling, Value rotation aids short-context prediction ($+1.629$ nats under frozen-Q/K ablation) while causing out-of-distribution $16\text{k}$ phase decoherence; (2)~in natural-text $16\text{k}$ extrapolation, \emph{surviving} $16\text{k}$, \emph{accessing} distant facts, and \emph{improving aggregate language prediction} separate sharply: dynamic role-split Q/K-only attention improves distant-repeat bigrams ($19.8\%$ of tokens, $-0.0826$ nats vs.\ $2\text{k}$ truncation) and reaches $63.3\%$ neutral-calibrated both-way counterfactual recall at $16\text{k}$ (vs.\ $4.7\%\text{--}7.0\%$ for train-calibrated static heterogeneous clocks, $10.9\%$ for \texttt{FoX}, and $53.9\%$ for oracle Static \texttt{YaRN}), yet increases loss on the remaining $80.2\%$ of targets ($+0.0961$ nats, net $+0.0606$ worse than $2\text{k}$); (3)~direct $12{\times}12$ attention-mass audits trace $80.5\%$ of remaining fixed-$16\text{k}$ interference to unfloored deep non-vault heads, and enforcing structural Proposition-2 non-vault floors eliminates non-vault distant mass $150{\times}$ ($0.171 \to 0.0011$), cuts the $2\text{k}\to 16\text{k}$ penalty $62\%$ ($-0.0606 \to -0.0230$), and boosts distant bigrams ($+0.1093$), yet exposes an architectural retention-versus-interference Pareto frontier ($16\text{k}$ recall $63.3\% \to 23.4\%$), alongside a direct head-to-head against \texttt{Selective RoPE + FoX} showing our models lead short-context LM ($-0.035$ nats), throughput ($1.31{\times}$), and $8\text{k}\text{--}16\text{k}$ recall ($+35\text{ to }+60\text{ pp}$) while \texttt{Selective RoPE + FoX} avoids $16\text{k}$ distraction by forgetting past $8\text{k}$ ($3.1\%$ at $16\text{k}$); and (4)~on continuous speech codecs containing genuine stationary pauses, calibrated helical clocks lead in-distribution ($3.737$), $16\text{k}$ ($3.765$ vs.\ $4.195$ \texttt{RoPE}), and $5/5$ noisy out-of-distribution regimes with $90.6\%$ per-frame noisy-pause suppression.
+\end{abstract}
+
+% ===========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Standard Rotary Position Embeddings (\texttt{RoPE}; \citealp{su2024roformer}) rotate queries and keys by fixed multiples of token index $m$, preserving write-once immutable KV caches and executing natively inside fused SRAM kernels~\citep{dao2023flashattention2,shah2024flashattention3}. However, advancing phase uniformly at every token imposes three structural tensions: (i)~\emph{dwell-time blindness}, where repeated boilerplate, padding, or noisy pauses consume rotational horizon at the same rate as semantic transitions; (ii)~\emph{strictly positive Value aggregation}, which cannot subtractively cancel overwritten bindings in a single attention pass; and (iii)~\emph{the circular-versus-monotonic dilemma}, wherein monotonic forget gates such as \texttt{FoX}~\citep{lin2025fox} prevent $2\pi$ wrap-around only by forfeiting interior bandpass offset tuning and decaying untouched early facts, whereas query-conditioned counting (\texttt{CoPE}; \citealp{golovneva2024cope}) requires $O(T^2)$ position matrices incompatible with standard FlashAttention.
+
+Recent analyses sharpen these constraints. \citet{godavarti2026accumulated} studies accumulated token-dependent $SO(2)$ rotations and proves a lower bound showing that pure rotations require explicit far-mass control at extreme lengths; \citet{ali2026gape} (\texttt{GAPE}) injects content-aware query/key logit gates atop fixed-index \texttt{RoPE} inside unmodified SDPA; and \citet{movahedi2026selective} (\texttt{Selective RoPE}) introduces input-dependent per-plane rotations across linear recurrences and softmax \texttt{FoX}. Yet a central empirical question remains under-explored in standard language modeling: \textbf{when an adaptive positional mechanism keeps distant information alive inside a causal Transformer, does that surviving memory actually improve ordinary next-token prediction on unseen documents, or does additional interference outweigh the benefit?}
+
+We investigate this question constructively and diagnostically using \textbf{Helical State-Gated RoPE} (Figure~\ref{fig:arch}), which embeds an event-driven causal semantic clock, 14-bit Dekker double-\texttt{bf16} helical far-mass control, role-split vault/ruler heads, and optional orthogonal Value rotation inside \textbf{100\% unmodified Hopper FlashAttention-3}. Rather than claiming universal language-modeling gains, our study separates where adaptive clocks deliver clear architectural benefits from where single-pass softmax attention encounters a genuine retention-versus-interference frontier. Specifically, we make four contributions:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=3pt]
+\item \textbf{FlashAttention-Native Helical Event Clocks and Precision Law (\S\ref{sec:method}):} A streaming $O(\log T)$ causal EMA cosine-novelty clock (shallow layers) plus $O(1)$-state linear clocks (deep layers), optional orthogonal Value transport, and 14-bit Dekker double-\texttt{bf16} helical damping (\texttt{60+4} / \texttt{124+4}, mapping live H100 2-channel vs.\ 4-channel precision through $\lambda C_T = 2.5{\times}10^5$), guided by a formal \emph{Far-Mass vs.\ Pause Tension} (Proposition~\ref{prop:far_mass}) and \emph{Vault Dilution Ceiling} (Remark~\ref{rem:dilution}).
+\item \textbf{Clock $\times$ Value-Rotation Super-Additivity vs.\ Horizon Decoherence (\S\ref{sec:synth}):} Across $81$ parameter-matched synthetic Transformers ($3$ seeds), orthogonal interactions isolate large super-additive \emph{Clock $\times$ Value} gains on associative recall and overwrite ($+13.0\text{ to }+54.3\text{ pp}$), whereas at $124\text{M}$ language modeling, frozen-Q/K Value-phase perturbations prove that Value rotation aids short-context prediction ($+1.629$ nats) while causing monotonic retrieval collapse under out-of-distribution $16\text{k}$ phase drift.
+\item \textbf{Primary Finding---Survival $\neq$ Access $\neq$ Aggregate LM Benefit, Prop-2 Shadow-Vault Intervention, and \texttt{Selective RoPE + FoX} Comparison (\S\ref{sec:lm124m}):} Across $32$ matched $124\text{M}$ \texttt{FineWeb-Edu} models ($T_{\mathrm{train}}{=}1{,}024$), we decompose the natural-text $2\text{k}\to 16\text{k}$ loss reversal ($-0.0826$ nats gain on $19.8\%$ distant-repeat bigrams vs.\ $+0.0961$ nats interference on the remaining $80.2\%$), contrast dynamic clocks against leakage-free train-calibrated static heterogeneous clocks (\texttt{+V} and \texttt{Q/K}-only) and neutral-calibrated $16\text{k}$ counterfactual swaps, trace $80.5\%$ of remaining fixed-$16\text{k}$ interference via direct $12{\times}12$ attention-mass audits to unfloored deep heads, and test structural Proposition-2 non-vault floors alongside a faithful implementation of \texttt{Selective RoPE + FoX}~\citep{movahedi2026selective}. Eliminating shadow-vault mass $150{\times}$ cuts the $2\text{k}\to 16\text{k}$ penalty $62\%$ while pulling $16\text{k}$ recall down ($63.3\% \to 23.4\%$), establishing a smooth retention-versus-interference Pareto frontier on which \texttt{Selective RoPE + FoX} occupies the fast-forgetting endpoint ($3.1\%$ at $16\text{k}$).
+\item \textbf{Cross-Modality Speech Validation and $1.17\text{B}$ GQA Systems Scaling (\S\ref{sec:speech_systems}):} On $124.8\text{M}$ \texttt{kyutai/mimi} speech codec LMs---where real silence and noisy pauses create genuine temporal redundancy---calibrated helical clocks lead in-distribution ($3.737$), $16\text{k}$ ($3.765$ vs.\ $4.195$ \texttt{RoPE}), and $5/5$ noisy \texttt{VoiceBank} regimes via $90.6\%$ per-frame noisy-pause suppression ($1.009{\times}$ net vault clock vs.\ $4.604{\times}$ \texttt{FoX} blowup), while untrained $1.17\text{B}$ GQA benchmarks sustain $93.9\%\text{--}98.1\%$ of \texttt{RoPE} speed on H100.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig0_architecture_schematic.pdf}
+\caption{\textbf{Helical State-Gated RoPE inside unmodified Hopper FlashAttention-3.} \textbf{(A)}~A single-pass Triton operator computes causal semantic ticks $g_{t,h}$ (EMA cosine novelty in layers $0\text{--}1$; linear residual gates in layers $2+$), integrates cumulative clock $C_{m,h}=\sum_{t\le m} g_{t,h}$ in \texttt{fp32}, applies fused rotary phase and 14-bit Dekker double-\texttt{bf16} helical damping into trailing Q/K channels, and invokes unmodified \texttt{is\_causal=True} SDPA with write-once KV caches and optional orthogonal Value un-rotation. \textbf{(B)}~Proposition~\ref{prop:far_mass} motivates splitting heads into zero-floor \emph{Vault} heads ($h \in \{0,1,2\}$) and floored \emph{Discourse/Ruler} heads ($h \ge 3$).}
+\label{fig:arch}
+\end{figure}
+
+% ===========================================================================
+\section{Helical State-Gated RoPE in Unmodified FlashAttention}
+\label{sec:method}
+
+\subsection{Causal EMA Cosine-Novelty and Split-Depth Clocks}
+Given pre-norm activations $x_t \in \mathbb{R}^{d_{\mathrm{model}}}$, each attention head (or GQA KV group) $h$ projects a unit-normalized probe $u_{t,h} = W_u^{(h)} x_t / \max(\|W_u^{(h)} x_t\|_2, 10^{-8}) \in \mathbb{R}^{d_g}$ ($d_g = 32$) and maintains a causal exponential moving average with learnable decay $\gamma_h \in (0, \gamma_{\max})$ ($\gamma_{\max} \in \{0.92, 0.95\}$):
+\begin{equation}
+S_{0,h} = \mathbf{0}, \qquad
+S_{t,h} = \gamma_h S_{t-1,h} + (1 - \gamma_h) u_{t,h}, \qquad
+g_{t,h} = \tanh\!\left(\kappa_h \operatorname{clip}\!\left(1 - \frac{\langle u_{t,h}, S_{t-1,h}\rangle}{\sqrt{\|S_{t-1,h}\|_2^2 + \delta^2}},\, 0,\, 2\right)\right),
+\label{eq:ema_clock}
+\end{equation}
+with smooth norm stabilizer $\delta = 10^{-3}$ ($\delta^2 = 10^{-6}$, leaving a negligible $\approx 5{\times}10^{-7}$ residual tick on identical unit vectors; Appendix~\ref{app:proofs}). Cumulative semantic time $C_{m,h} = \sum_{t=1}^{m} g_{t,h}$ drives rotary phases $\Phi_{m,h,j} = C_{m,h}\theta_j$ ($\theta_j = 10000^{-2j/d_{\mathrm{head}}}$). On uncontextualized shallow embeddings (layers $0\text{--}1$), cosine novelty pauses across repeated tokens where a token-local linear gate cannot; in deeper contextualized layers ($l \ge 2$), our \textbf{split-depth} design replaces the $32$-float EMA state with a $1$-float/head linear residual gate $g_{t,h} = \sigma(w_h^\top x_t^{(l)} + b_h)$, cutting $12$-layer recurrent state $5.2{\times}$ ($9.0{\times}$ across $24$ GQA layers). For parallel pretraining, a fused Triton EMA scan (or two-level $C{=}128$ TensorCore chunked scan) evaluates~\eqref{eq:ema_clock} in $O(T)$ time and memory with exact $O(1)$-state $T{=}1$ autoregressive parity ($< 2{\times}10^{-7}$ \texttt{fp32} max error).
+
+\begin{proposition}[Homogeneous-Prefix Pause Symmetry]
+\label{prop:pause}
+If $u_{t,h} \equiv u$ is constant for $t \ge 1$ with $\|u\|_2 = 1$, then $S_{t,h} = (1 - \gamma_h^t) u$, so the smooth-normalized cosine similarity at $t \ge 2$ satisfies $\langle u, S_{t-1,h}\rangle / \sqrt{\|S_{t-1,h}\|_2^2 + \delta^2} \ge 1 - \frac{1}{2}\delta^2/(1-\gamma_h^{t-1})^2$. Thus $g_{t,h} \to 0$ as $\delta \to 0$, and at $\delta = 10^{-3}$ the steady-state residual tick is $\approx 5{\times}10^{-7}\kappa_h$ ($< 10^{-2}$ cumulative ticks over $16{,}384$ identical steps).
+\end{proposition}
+
+\subsection{Orthogonal Value Transport and 14-Bit Dekker Helical Packing}
+Conjugating unmodified causal SDPA by $SO(2)^{d_{\mathrm{head}}/2}$ Value rotations yields exact relative-phase Value transport with strictly write-once KV caches:
+\begin{equation}
+o_{m,h} = R(+\Phi_{m,h}) \sum_{n \le m} \alpha_{m,n,h}\, R(-\Phi_{n,h}) v_{n,h}
+= \sum_{n \le m} \alpha_{m,n,h}\, R(\Phi_{m,h} - \Phi_{n,h}) v_{n,h}.
+\label{eq:vrot}
+\end{equation}
+When $\Delta\Phi = \pi$, $R_2(\pi) = -I_2$ enables single-pass subtractive cancellation of overwritten bindings. Toggling Value rotation off ($o_{m,h} = \sum_{n\le m}\alpha_{m,n,h} v_{n,h}$) removes post-SDPA output rotation and prevents out-of-distribution Value phase drift at $16{\times}$ horizons (\S\ref{sec:lm124m}).
+
+To inject explicit exponential far-mass control $-\lambda_h(C_{m,h} - C_{n,h})$ ($\lambda_h = \operatorname{softplus}(\eta_h) > 0$) inside unmodified \texttt{is\_causal=True} FlashAttention without $O(T^2)$ bias masks, we reserve the final four Q/K channels ($D_{\mathrm{rot}} = d_{\mathrm{head}} - 4$, keeping all $d_{\mathrm{head}}$ Value channels via a zero-dead-weight projection) for 14-bit \citet{dekker1971floating} double-\texttt{bf16} packing. Defining $z_{t,h} = \lambda_h C_{t,h}(\sqrt{d_{\mathrm{head}}}/s_{\mathrm{bf16}})$ with exact binary constant $s_{\mathrm{bf16}} \in \{181/64, 4.0\}$, $z_{\mathrm{hi}} = \operatorname{bf16}(z_{t,h})$, and $z_{\mathrm{lo}} = \operatorname{bf16}(z_{t,h} - \operatorname{fp32}(z_{\mathrm{hi}}))$:
+\begin{align}
+\tilde{q}_{m,h} &= \Big[\sqrt{\tfrac{d_{\mathrm{head}}}{D_{\mathrm{rot}}}} R(\Phi_{m,h}) q_{m,h},\; -z_{m,\mathrm{hi}},\, s_{\mathrm{bf16}},\, -z_{m,\mathrm{lo}},\, s_{\mathrm{bf16}}\Big], \nonumber\\
+\tilde{k}_{n,h} &= \Big[R(\Phi_{n,h}) k_{n,h},\; s_{\mathrm{bf16}},\, z_{n,\mathrm{hi}},\, s_{\mathrm{bf16}},\, z_{n,\mathrm{lo}}\Big].
+\label{eq:dekker}
+\end{align}
+Unmodified FlashAttention-3 evaluates $\langle \tilde{q}_{m,h}, \tilde{k}_{n,h}\rangle/\sqrt{d_{\mathrm{head}}} = a_{m,n} - \lambda_h(C_{m,h} - C_{n,h})$ to $14+$ mantissa bits ($|\Delta\text{logit}| \le 2^{-15}\lambda_h C_T$; Appendix~\ref{app:proofs}). Live H100 \texttt{FLASH\_ATTENTION} audits against exact \texttt{fp64} (Figure~\ref{fig:dekker}A--B) show that naive single-\texttt{bf16} 2-channel packing fails catastrophically by $\lambda C_T = 10^3$ ($64\text{k}$ output relative $\ell_2 = 0.945$), whereas 14-bit Dekker holds $\ell_2 = 0.026$ at $64\text{k}$ ($0.0000$-nat drift at $16\text{k}$). Exploiting softmax row-shift invariance yields a 2-channel key-only variant (\texttt{62+2}/\texttt{126+2}) that matches 4-channel centering up to $\lambda C_T \le 2.5{\times}10^4$, while 4-channel centering stabilizes clock backward gradients past $\lambda C_T \ge 5{\times}10^4$ via exact diagonal cancellation ($2.7{\times}\text{--}5.0{\times}$ lower $dC$ error).
+
+\subsection{Far-Mass vs.\ Pause Tension and Structural Role-Splitting}
+\begin{proposition}[Far-Mass vs.\ Pause Tension]
+\label{prop:far_mass}
+Suppose content logits satisfy $|a_{m,n}| \le B$ and every clock step obeys $g_{t,h} \ge \varepsilon_h > 0$. Then for any decay $\lambda_h > 0$ and lag $L \ge 1$,
+\begin{equation}
+\sum_{n \le m - L} \alpha_{m,n,h} \;\le\; e^{2B}\,\frac{e^{-\lambda_h \varepsilon_h L}}{1 - e^{-\lambda_h \varepsilon_h}}.
+\label{eq:prop2}
+\end{equation}
+Conversely, if a clock pauses indefinitely ($g_{t,h} \equiv 0$, constant logits), the distant attention share older than the most recent $L$ tokens equals $(T - L)/T$ ($93.75\%$ at $T{=}16{,}384, L{=}1{,}024$), so uniform distance-based far-mass control vanishes as $\varepsilon_h \to 0$.
+\end{proposition}
+
+\begin{remark}[Vault Softmax Dilution Ceiling]
+\label{rem:dilution}
+Even under an ideally paused vault clock ($g_{t,h} \equiv 0$), halting positional aging does not prevent softmax competition: with $M$ distractors sharing a clock coordinate and content-logit margin bounded by $D$, $\alpha_{\mathrm{target}} \le (1 + M e^{-D})^{-1}$ ($2.40\%$ at $M{=}16{,}384, D{=}6$), requiring $D \ge \ln M$ ($9.70$ at $16\text{k}$) to retain $50\%$ mass.
+\end{remark}
+
+Proposition~\ref{prop:far_mass} motivates \textbf{role-splitting} inside every layer: assigning $25\%$ of heads ($h \in \{0,1,2\}$ at $H{=}12$, or KV group $0$ in GQA) as hard-zero-floor \textbf{Vault heads} ($\varepsilon_h \equiv 0$, gentle $\lambda_h \approx 5{\times}10^{-4}$) preserves early facts across pauses, while assigning remaining heads positive floors ($\varepsilon_h > 0$) and stronger decays enforces exponential far-mass control. At inference, zero-retrain causal \texttt{vault\_mscale} sharpens vault rotary query channels $0{:}60$ by $(1 + 0.1\ln\max(1,(t+1)/T_{\mathrm{train}}))^2$ without modifying cached keys. Crucially, as \S\ref{sec:lm124m} shows, leaving deep linear non-vault heads ($l \ge 2, h \ge 3$) without a \emph{hard} lower bound $\varepsilon_{\min,h} > 0$ and $\lambda_{\min,h} > 0$ allows them to drift into unscaled ``shadow vaults''; enforcing structural floors $\varepsilon_h = \varepsilon_{\min,h} + (1{-}\varepsilon_{\min,h})\sigma(\text{logit}_h)$ and $\lambda_h = \lambda_{\min,h} + \operatorname{softplus}(\eta_h)$ across \emph{all} layers strictly guarantees $\lambda_h \varepsilon_h \ge \lambda_{\min,h}\varepsilon_{\min,h} > 0$ on every non-vault head.
+
+% ===========================================================================
+\section{Synthetic Dissection: Clock \texorpdfstring{$\times$}{x} Value Super-Additivity}
+\label{sec:synth}
+
+To test whether event clocks, Value rotation, and helical damping contribute independently or synergistically, we train $81$ parameter-matched $2$-layer Transformers ($\approx 82.9\text{k}$ parameters, $9$ arms $\times$ $3$ tasks $\times$ $3$ seeds, sample SD $\mathrm{ddof}{=}1$) on Multi-Query Associative Recall (MQAR), dense KV-Overwrite (measuring both overwritten-key accuracy and stale-binding errors), and variable-dwell Semantic-Offset tracking (Table~\ref{tab:synth}). Holding helical damping off isolates the exact $2{\times}2$ interaction $I = (A_{\mathrm{EMA},V} - A_{\mathrm{EMA},0}) - (A_{\mathrm{fixed},V} - A_{\mathrm{fixed},0})$.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{81-model synthetic $2{\times}2$ factorial dissection} ($3$-seed mean $\pm$ sample SD, $\approx 82.9\text{k}$ matched parameters). Interaction $I$ (pp) measures super-additivity of pairing the EMA clock with orthogonal Value rotation before adding helical damping.}
+\label{tab:synth}
+\vspace{4pt}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Condition & Fixed RoPE & Fixed+V & FoX (EMA) & EMA Q/K & EMA Q/K+V & $I$ (pp) & \textbf{Helical+V} \\
+\midrule
+MQAR \texttt{rep\_L256} & $.179{\pm}.034$ & $.157{\pm}.010$ & $.861{\pm}.002$ & $.772{\pm}.107$ & $.879{\pm}.068$ & $+13.0$ & $\mathbf{.933{\pm}.009}$ \\
+MQAR \texttt{rep\_L384} ($6.1{\times}$) & $.061{\pm}.028$ & $.057{\pm}.011$ & $.824{\pm}.013$ & $.533{\pm}.206$ & $.784{\pm}.173$ & $\mathbf{+25.7}$ & $\mathbf{.915{\pm}.003}$ \\
+MQAR \texttt{motif2\_L256} & $.183{\pm}.030$ & $.162{\pm}.023$ & $.931{\pm}.004$ & $.206{\pm}.085$ & $.417{\pm}.104$ & $\mathbf{+23.2}$ & $\mathbf{.941{\pm}.004}$ \\
+MQAR \texttt{nonrep\_L256} ($4{\times}$) & $.210{\pm}.026$ & $.188{\pm}.020$ & $.949{\pm}.004$ & $.119{\pm}.049$ & $.262{\pm}.177$ & $\mathbf{+16.5}$ & $\mathbf{.958{\pm}.003}$ \\
+\midrule
+Overwrite \texttt{rep\_L256} Ov/Un & $.177/.018$ & $.238/.011$ & $.693/.787$ & $.607/.603$ & $.579/.748$ & $-9/+15$ & $\mathbf{.816/.841}$ \\
+Overwrite \texttt{U=24} Over (Stale $\downarrow$) & $.758$ ($.127$) & $.662$ ($.139$) & $.858$ ($.085$) & $.290$ ($.302$) & $.571$ ($.345$) & $\mathbf{+37.7}$ & $\mathbf{.865}$ ($\mathbf{.084}$) \\
+Overwrite \texttt{U=24} Untouched & $.353{\pm}.045$ & $.095{\pm}.008$ & $.649{\pm}.009$ & $.429{\pm}.189$ & $\mathbf{.714{\pm}.066}$ & $\mathbf{+54.3}$ & $.677{\pm}.016$ \\
+\midrule
+Semantic-Offset \texttt{dwell12} & $.019{\pm}.004$ & $.023{\pm}.010$ & $.072{\pm}.010$ & $\mathbf{.993{\pm}.009}$ & $\mathbf{.994{\pm}.004}$ & $-0.3$ & $\mathbf{.992{\pm}.003}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three clean mechanistic roles emerge: (1)~on variable-dwell Semantic-Offset tracking, the adaptive Q/K clock alone reaches $99.3\%$ vs.\ $7.2\%$ for monotonic \texttt{FoX} ($I{=}{-}0.3\text{ pp}$), separating oscillatory bandpass phase from scalar forgetting (noting that because runs repeat identical symbols, a deterministic change counter could also mark those boundaries); (2)~on MQAR and dense non-repeating KV-Overwrite, Value rotation hurts fixed \texttt{RoPE} yet delivers $+13.0\text{ to }+54.3\text{ pp}$ super-additive gains when paired with the adaptive clock, cutting non-target binding confusion from $40.8\% \to 8.4\%$; and (3)~adding helical damping then cuts stale-overwrite errors $4.1{\times}$ ($34.5\% \to 8.4\%$), preventing $2\pi$ aliasing across $4{\times}\text{--}6{\times}$ horizons.
+
+% ===========================================================================
+\section{124M Language Modeling: Survival, Access, and the Retention--Interference Frontier}
+\label{sec:lm124m}
+
+We next evaluate $32$ parameter-matched $124\text{M}$ GPT-2 BPE models ($12$ layers, $d{=}768, H{=}12, d_h{=}64$, $123.57\text{M}\text{--}123.60\text{M}$ parameters via $d_{\mathrm{ff}}$ matching, $T_{\mathrm{train}}{=}1{,}024$, $500\text{M}$ \texttt{FineWeb-Edu}~\citep{penedo2024fineweb} tokens per run $\approx 0.2{\times}$ Chinchilla, plus an explicit $+15.3\%$ wall-clock-matched \texttt{RoPE} control). We state sample sizes candidly throughout: \texttt{Standard RoPE}, \texttt{Helical EMA}, and \texttt{Role-Split +V} are $3$-seed confirmatory runs, whereas single-seed ablations and our $4$-arm Proposition-2 floor / \texttt{Selective RoPE + FoX} / train-calibrated \texttt{Static +V} scout are explicitly marked as $1$-seed ($s_0$). Every $16\text{k}$ evaluation runs on $n{=}64$ strictly disjoint single documents ($65{,}536$ scored target tokens at positions $[15{,}360, 16{,}384)$) unless noted.
+
+\subsection{Primary Finding: Natural-Text Loss Reversal and Frozen-Q/K Value Decoherence}
+A central empirical result of this work is that \textbf{keeping distant information alive and causally accessible at $16\text{k}$ does not automatically improve aggregate natural-text prediction.} Table~\ref{tab:decomp} decomposes the $2\text{k} \to 16\text{k}$ next-token cross-entropy of our headline \texttt{Role-Split No-V (+vm)} model across all $65{,}536$ target tokens of the $n{=}64$ unseen $16\text{k}$ documents: on the $19.8\%$ of target tokens whose bigram appeared earlier in $[0, 14{,}336)$ (absent from the local $2\text{k}$ window), extending context from $2\text{k}$ to $16\text{k}$ reduces loss by $\mathbf{-0.0826}$ nats (doc-weighted $-0.0779$, $p < 10^{-16}$); on the remaining $80.2\%$ of targets, distant context adds $\mathbf{+0.0961}$ nats of interference, producing a net aggregate loss increase of $\mathbf{+0.0606}$ nats over $2\text{k}$ truncation ($+0.0450$ over position-matched fixed-$16\text{k}$ local masking).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Natural-text $2\text{k} \to 16\text{k}$ loss decomposition on unseen $16\text{k}$ documents} ($n{=}64$ docs, $65{,}536$ targets, token-weighted NLL $\downarrow$). On \texttt{Role-Split No-V (+vm)}, useful retrieval on distant-repeat bigrams ($19.8\%$) is outweighed by interference on the remaining $80.2\%$. Enforcing Proposition-2 non-vault floors (\texttt{Prop-2 Floor 3-Vault +vm}) improves both buckets simultaneously, cutting net penalty $62\%$ ($+0.0606 \to +0.0230$) while still trailing $2\text{k}$ overall.}
+\label{tab:decomp}
+\vspace{4pt}
+\footnotesize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}lcrrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{\texttt{Role-Split No-V (+vm)}} & \multicolumn{3}{c}{\texttt{Prop-2 Floor 3-Vault (+vm)}} \\
+Target Population & Token Share & $2\text{k}$ Loss & $16\text{k}$ Loss & $\Delta$ ($16\text{k}{-}2\text{k}$) & $2\text{k}$ Loss & $16\text{k}$ Loss & $\Delta$ ($16\text{k}{-}2\text{k}$) \\
+\midrule
+Distant-repeat bigrams & $19.8\%$ & $3.0009$ & $2.9183$ & $\mathbf{-0.0826}$ & $3.0149$ & $2.9056$ & $\mathbf{-0.1093}$ \\
+Remaining targets & $80.2\%$ & $3.4355$ & $3.5316$ & $+0.0961$ & $3.4418$ & $3.4937$ & $+0.0519$ \\
+\midrule
+\textbf{All targets} & $100.0\%$ & $3.3493$ & $3.4099$ & $+0.0606$ & $3.3571$ & $\mathbf{3.3801}$ & $+0.0230$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why Value rotation reverses at $16\text{k}$.}
+Holding all $12$ layers' Q/K attention maps bitwise frozen inside trained \texttt{Role-Split +V} ($0.0011$-nat parity; Figure~\ref{fig:vault_audit}C) establishes a horizon-dependent trade-off for orthogonal Value transport: disabling Value rotation at $1\text{k}$ degrades in-distribution loss by $+1.629$ nats (confirming strong short-context reliance), whereas injecting distant-key Value phase noise ($\sigma \in \{0.25, 0.50, 1.00, \pi\}$ rad) monotonically destroys distant-prefix contrast ($+0.108 \to -0.026$ nats). Consequently, training the identical role-split architecture with Value rotation disabled (\texttt{Role-Split No-V}) lifts unadapted $16\text{k}$ counterfactual log-odds $3.66{\times}$ raw ($10.05{\times}$ with \texttt{vault\_mscale}) and turns distant-repeat bigram $2\text{k}{-}16\text{k}$ gain from $-0.006$ to $+0.078$ nats.
+
+\subsection{Static vs.\ Adaptive Clocks, Counterfactual Calibration, and Binding Scope}
+To separate dynamic content gating from static per-head speed diversity, Table~\ref{tab:main124m} pairs adaptive \texttt{Role-Split} (\texttt{+V} and \texttt{No-V}) with \textbf{strictly train-calibrated} static heterogeneous clocks ($g_{l,h} \equiv \bar{g}_{l,h}$ measured on $1.31\text{M}$ \texttt{train} tokens with zero validation contact, closing an earlier validation-calibration asymmetry on \texttt{Static +V}). Both train-calibrated static models capture most of the equal-token $1\text{k}$ in-distribution gain over \texttt{Standard RoPE} (\texttt{Static +V}: $3.4537$ \texttt{FW}, $58.14$ \texttt{WT-103}~\citep{merity2016pointer}; \texttt{Static Q/K}: $3.464$ \texttt{FW}, $60.07$ \texttt{WT-103}), yet \textbf{both static cells fail at $16\text{k}$}: they lose to $2\text{k}$ truncation even on distant-repeat bigrams ($-0.0275 / -0.0565$ nats) and collapse to $4.7\%\text{--}7.0\%$ on zero-adaptation $16\text{k}$ counterfactual recall.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Matched $124\text{M}$ \texttt{FineWeb-Edu} language modeling, $16\text{k}$ utilization, and counterfactual recall} ($T_{\mathrm{train}}{=}1{,}024$, $500\text{M}$ tok/run except wall-clock \texttt{RoPE} $576.7\text{M}$). \texttt{3s} = $3$-seed mean; all other rows are $1$-seed ($s_0$). \texttt{2k$-$16k} $> 0$ means $16\text{k}$ beats $2\text{k}$ truncation. \texttt{CF 16k} reports neutral-calibrated both-way accuracy ($n{=}128$ full-$16\text{k}$-clean pairs).}
+\label{tab:main124m}
+\vspace{4pt}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Model ($123.6\text{M}$ matched) & FW 5M $\downarrow$ & WT-103 $\downarrow$ & LAMB $\downarrow$ & 16k All $\downarrow$ & All 2k$-$16k $\uparrow$ & Bg 2k$-$16k $\uparrow$ & CF 16k $\uparrow$ & tok/s \\
+\midrule
+\texttt{Standard RoPE} (\texttt{3s} / \texttt{s0}) & $3.4868$ & $62.04$ & $164.5$ & $6.4385$ & $-2.1253$ & $-1.8225$ & $10.9\%$ & $497\text{k}$ \\
+\texttt{RoPE} wall-clock ($576.7\text{M}$) & $3.4552$ & $60.10$ & $153.2$ & $6.536^*$ & --- & --- & --- & $497\text{k}$ \\
+\texttt{RoPE + Static YaRN} (oracle $L$) & --- & --- & --- & $3.6993$ & $-0.3050$ & $\mathbf{+0.1716}$ & $53.9\%$ & --- \\
+\texttt{FoX} (14-bit Dekker scalar) & $3.4746$ & $61.52$ & $161.3$ & $\mathbf{3.3740}$ & $+0.0021$ & $+0.0597$ & $10.9\%$ & $473\text{k}$ \\
+\texttt{Fixed Helix} ($g_t{\equiv}1$, +V) & $3.4723$ & $61.84$ & $165.4$ & $3.4674$ & $-0.0639$ & $-0.0665$ & --- & $481\text{k}$ \\
+\midrule
+\texttt{Static +V} (train-cal, +vm) & $\mathbf{3.4537}$ & $\mathbf{58.14}$ & $149.8$ & $3.5104$ & $-0.1425$ & $-0.0275$ & $7.0\%$ & $473\text{k}$ \\
+\texttt{Static Q/K} (train-cal, raw/+vm) & $3.4640$ & $60.07$ & $155.1$ & $3.4750$ & $-0.0872$ & $-0.0224$ & $4.7\%$ & $496\text{k}$ \\
+\texttt{Selective RoPE + FoX} (ICLR'26) & $3.4928$ & $62.35$ & $172.0$ & $3.3840$ & $\mathbf{+0.0057}$ & $+0.1478$ & $3.1\%$ & $355\text{k}$ \\
+\midrule
+\texttt{Role-Split +V} (\texttt{3s} / \texttt{s0}) & $3.4527$ & $59.11$ & $142.6$ & $3.4889$ & $-0.1402$ & $-0.0064$ & $33.6\%$ & $452\text{k}$ \\
+\textbf{\texttt{Role-Split No-V} (+vm)} & $3.4557$ & $59.45$ & $136.6$ & $3.4099$ & $-0.0606$ & $+0.0779$ & $\mathbf{63.3\%}$ & $454\text{k}$ \\
+\textbf{\texttt{Prop-2 Floor 3-Vault} (+vm)} & $3.4577$ & $59.06$ & $149.2$ & $3.3801$ & $-0.0230$ & $+0.1093$ & $23.4\%$ & $465\text{k}$ \\
+\texttt{Prop-2 Floor 2-Vault} (+vm) & $3.4603$ & $59.28$ & $\mathbf{136.1}$ & $3.3851$ & $-0.0173$ & $+0.0163$ & $11.7\%$ & $466\text{k}$ \\
+\texttt{Role No-V + Sink/Consult} & $3.441^\dagger$ & $57.80^\dagger$ & $125.9^\dagger$ & $3.3953$ & $-0.0563$ & $+0.0520$ & $28.1\%$ & $423\text{k}$ \\
+\bottomrule
+\end{tabular}
+\vspace{3pt}
+\parbox{\textwidth}{\footnotesize $^*$Single-doc $16\text{k}$ Q4 NLL. $^\dagger$Equal-token only ($1{,}544\text{ s}$ wall time = $+28.0\%$ vs.\ \texttt{Role-Split No-V}, $+30.8\%$ vs.\ extended \texttt{RoPE}). Paired 3-seed $1.31\text{M}$ \texttt{FW} wins vs.\ \texttt{RoPE} ($3.4861{\pm}.0034$): \texttt{Helical EMA} $3.4530{\pm}.0016$ ($t{=}{-}11.9, p{=}0.0070$); \texttt{Role-Split +V} $3.4469{\pm}.0017$ ($t{=}{-}27.6, p{=}0.0013$). Note that the separate $87.5\%$ prose / $90.6\%$ boilerplate streaming $16\text{k}$ KV-overwrite accuracy of \texttt{Role-Split No-V} involves $400$ supervised task-adaptation steps at $T{\le}1{,}024$ with $99.45\%$ of backbone weights trainable, whereas all metrics in this table are strictly zero-adaptation.}
+\end{table}
+
+\paragraph{Counterfactual calibration and exact scope bounds.}
+To test spontaneous distant access with zero task adaptation, we construct $128$ full-$16\text{k}$-filler-clean counterfactual pairs ($256$ sides across $64$ documents) where only one fact token at offset $128$ switches between $A$ and $B$. Because $124\text{M}$ unigram priors create large log-odds bias ($|b| = 1.658$), raw both-way accuracy at $16\text{k}$ is near chance ($8.6\%$, $11/128$) even when the directional shift $\Delta_{\mathrm{cf}} = \tfrac{1}{2}(s(X_A){-}s(X_B)) = +0.181$ is highly significant ($64$-doc clustered $p = 1.4{\times}10^{-6}$). Subtracting an independent unlabeled neutral prompt $s(X_0)$ shrinks $|b|$ $18.8{\times}$ ($1.658 \to 0.088$) and raises \texttt{Role-Split No-V (+vm)} to $\mathbf{79.7\%}$ side / $\mathbf{63.3\%}$ both-way ($81/128$; $51.6\%$ using untouched raw prose $X_0$). Document-paired comparisons confirm a decisive gain over train-calibrated \texttt{Static Q/K} ($+58.6\text{ pp}$, 95\% CI $[48.8, 68.4]$, McNemar $p{=}5.3{\times}10^{-23}$) and \texttt{FoX} ($10.9\%$), whereas the $+9.4\text{ pp}$ advantage over oracle Static \texttt{YaRN} ($53.9\%$, 95\% CI $[-4.0, +22.7]$, $p{=}0.148$) is statistically inconclusive on these $64$ documents (though \texttt{YaRN} pays $-0.305$ nats aggregate LM penalty and requires knowing $L_{\mathrm{eval}}$ upfront). Two-entity distractor swaps (both $A$ and $B$ present at offset $128$) show weak, statistically uncertain binding even at $1\text{k}$ ($+0.345$, 95\% CI $[-0.351, +1.041]$, $p{=}0.325$) and collapse to $-0.031$ $[-0.092, +0.031]$ at $16\text{k}$, bounding this $124\text{M}$ capability strictly to distant lexical-presence priming rather than multi-entity binding. An independent-cumsum \texttt{fp32} masked sanity check confirms exact $0.0$ logit leakage across all $64$ documents and $50{,}304$ vocabulary entries when prefix state is severed ($2.43{\times}10^{-5}$ max residual with continuous EMA).
+
+\subsection{Direct \texorpdfstring{$12{\times}12$}{12x12} Audit, Prop-2 Shadow-Vault Intervention, and \texttt{Selective RoPE + FoX}}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_vault_heatmap_and_vphase.pdf}
+\caption{\textbf{Mechanistic diagnosis of $16\text{k}$ interference and Value-phase decoherence.} \textbf{(A)}~Exact $12{\times}12$ \texttt{fp32} distant attention mass ($n < 14{,}336$) of unfloored \texttt{Role-Split No-V (+vm)}: unfloored deep linear heads $h \in \{3..6\}$ drift into shadow vaults ($0.18\text{--}0.58$ mass). \textbf{(B)}~Head-selective masking at fixed $16\text{k}$: \texttt{vault\_mscale} cuts designated vault ($h{=}0..2$) net penalty $7.3{\times}$ ($-0.044 \to -0.006$), leaving non-vaults carrying $80.5\%$ ($-0.036 / -0.045$) of remaining interference. \textbf{(C)}~Bitwise-frozen-Q/K distant Value-phase jitter monotonically destroys retrieval ($+0.108 \to -0.026$).}
+\label{fig:vault_audit}
+\end{figure}
+
+Figure~\ref{fig:vault_audit}A--B dissects the source of the $16\text{k}$ all-target penalty on \texttt{Role-Split No-V (+vm)}: \texttt{vault\_mscale} cuts designated vault ($h{=}0..2$) net penalty $7.3{\times}$ ($-0.0436 \to -0.0060$ nats), exposing unfloored non-vault heads ($h{=}3..6$, mean non-vault distant mass $0.171$) carrying $80.5\%$ of remaining fixed-$16\text{k}$ interference. Testing a FlashAttention-native virtual sink plus post-SDPA consult gate~\citep{qiu2025gated} improves equal-token short-context LM ($3.441$ \texttt{FW}, $125.9$ \texttt{LAMBADA}~\citep{paperno2016lambada}) yet places only $0.016\%$ of vault mass on its sink at $16\text{k}$.
+
+\paragraph{Direct causal test of Proposition-2 non-vault floors and \texttt{Selective RoPE + FoX}.}
+To test whether eliminating the $80.5\%$ shadow-vault leak flips $2\text{k}\to 16\text{k}$ aggregate loss positive---and to benchmark directly against \citet{movahedi2026selective} (\texttt{Selective RoPE + FoX}, Section~4.3)---we train three matched $124\text{M}$ ($s_0$) architectures alongside our train-calibrated \texttt{Static +V} control (Figure~\ref{fig:pareto} and Table~\ref{tab:main124m}):
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{\texttt{Prop-2 Floor 3-Vault} and \texttt{2-Vault}:} Identical to \texttt{Role-Split No-V}, except all non-vault heads across \emph{all $12$ layers} enforce structural floors $\varepsilon_{\min,h} \in [0.15, 0.55]$ and $\lambda_{\min,h} \in [0.012, 0.060]$ (worst-case decay $\lambda_h \varepsilon_h \ge 0.0018/\text{tok}$, i.e., $e^{-3.69}{=}0.025$ at lag $2{,}048$), testing both $3$-vault ($25\%$) and $2$-vault ($16.7\%$) budgets.
+\item \textbf{\texttt{Selective RoPE + FoX} (faithful \citealp{movahedi2026selective} Table~2 winning FoX arm):} Per-head $L_2$-normalized inputs $\to$ rank-$32$ per-plane projection $\to$ causal depthwise \texttt{Conv1d}($k{=}4$) $\to$ sigmoid phase gate $\to$ cumulative RoPE phases on $60$ rotary channels, paired with authentic FoX decay in the $4$ Dekker channels inside unmodified FlashAttention-3.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_pareto_and_selective_rope.pdf}
+\caption{\textbf{The $16\text{k}$ retention-versus-interference Pareto frontier and \texttt{Selective RoPE + FoX} comparison} ($124\text{M}$, $500\text{M}$ tok, $s_0$). \textbf{(A)}~All single-pass softmax architectures trace a monotonic trade-off between $2\text{k}\to 16\text{k}$ aggregate NLL penalty and $16\text{k}$ neutral-calibrated counterfactual recall; train-calibrated static clocks are strictly dominated. \textbf{(B)}~Horizon sweep ($1\text{k}\to 16\text{k}$): \texttt{Selective RoPE + FoX} holds $98.4\%$ at $4\text{k}$ then collapses to $16.4\%$ at $8\text{k}$ and $3.1\%$ at $16\text{k}$, whereas adaptive role-split models retain distant facts $3\text{--}20{\times}$ better. \textbf{(C)}~Structural Proposition-2 floors eliminate non-vault shadow-vault mass $150{\times}$ ($0.171 \to 0.0011$).}
+\label{fig:pareto}
+\end{figure}
+
+The results in Figure~\ref{fig:pareto} and Table~\ref{tab:main124m} resolve both questions decisively:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{Shadow vaults vanish, revealing a true architectural Pareto frontier:} Structural Proposition-2 floors cut non-vault $16\text{k}$ distant mass $\mathbf{150{\times}}$ ($0.171 \to 0.0011$; Figure~\ref{fig:pareto}C), drop non-vault interference to $-0.0008$ nats, improve $16\text{k}$ all-target NLL from $3.4099 \to 3.3801$ ($62\%$ smaller $2\text{k}\to 16\text{k}$ penalty, $-0.0230$ nats; beats $2\text{k}$ at $4\text{k}$: $3.3545$ vs.\ $3.3571$), and boost distant-repeat bigrams to $\mathbf{+0.1093}$ nats (Table~\ref{tab:decomp}). Yet even with zero shadow-vault noise, the $3$ remaining vault heads still allocate $68.4\%$ mass to distant keys on the $80.2\%$ non-repeat targets, while absorbing mid-range duties shortens their $16\text{k}$ reach ($63.3\% \to 23.4\%$ for $3$ vaults; $11.7\%$ for $2$ vaults). Thus, the retention-versus-interference trade-off is structural in single-pass softmax attention without selective content-triggered abstention.
+\item \textbf{Direct comparison against \texttt{Selective RoPE + FoX}:} Our \texttt{Role-Split No-V} and \texttt{Prop-2 Floor 3-Vault} models decisively outperform \texttt{Selective RoPE + FoX} on short-context language modeling ($3.4557 / 3.4577$ vs.\ $3.4928$ \texttt{FW}, $-0.035$ nats; $59.06$ vs.\ $62.35$ \texttt{WT-103}; $136.6 / 149.2$ vs.\ $172.0$ \texttt{LAMBADA}), H100 throughput ($465\text{k}$ vs.\ $355\text{k}$ tok/s = $\mathbf{1.31{\times}}$), absolute $16\text{k}$ all-target NLL ($3.3801$ vs.\ $3.3840$), and $8\text{k}\text{--}16\text{k}$ counterfactual recall ($75.0\%/63.3\%$ and $51.6\%/23.4\%$ vs.\ $16.4\%/3.1\%$, $\mathbf{+35\text{ to }+60\text{ pp}}$). Conversely, \texttt{Selective RoPE + FoX} excels at $2\text{k}\text{--}4\text{k}$ mid-range retrieval ($98.4\%$ at $4\text{k}$, $+0.1478$ distant bigrams, $+0.0057$ non-significant $2\text{k}\to 16\text{k}$ NLL, $p{=}0.22$) precisely because its FoX forget gate erases history beyond $8\text{k}$ ($\Delta_{\mathrm{cf}} = -0.0005$ at $16\text{k}$).
+\end{itemize}
+
+\FloatBarrier
+% ===========================================================================
+\section{Cross-Modality Speech Validation and 1.17B GQA Systems Scaling}
+\label{sec:speech_systems}
+
+Dense BPE English prose rarely contains multi-second stationary spans. Continuous speech codecs, by contrast, naturally interleave active phonemes with silences and noisy pauses---directly testing when event-driven clocks deliver unambiguous aggregate gains.
+
+\subsection{8-Arm 124.8M \texttt{kyutai/mimi} Speech Codec Language Models}
+We train $8$ matched $124.8\text{M}$ $8{:}4$ GQA models ($500.17\text{M}$ fresh $12.5\text{ Hz}$ \texttt{kyutai/mimi}~\citep{defossez2024moshi} RVQ-0 tokens/arm $= 4.0\text{B}$ total, $s_0$) on \texttt{MLS}~\citep{pratap2020mls} and evaluate zero-shot on $16\text{k}$ ($21.8$-min) streams, $5$ out-of-distribution \texttt{VoiceBank-DEMAND}~\citep{valentinibotinhao2016voicebank} clean/noisy/pause regimes, and unprobed $T{=}8\text{k}$ speaker resumption (Table~\ref{tab:speech} and Figure~\ref{fig:speech}).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Cross-modality $124.8\text{M}$ \texttt{kyutai/mimi} speech codec validation} ($8{:}4$ GQA, $500\text{M}$ fresh tokens/arm, $s_0$, NLL $\downarrow$). Calibrated split-depth helical clocks lead ID, $16\text{k}$, and all $5$ OOD \texttt{VoiceBank} regimes while suppressing noisy-pause tick rate by $90.6\%$.}
+\label{tab:speech}
+\vspace{4pt}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Speech LM ($124.8\text{M}$, $s_0$) & MLS ID $\downarrow$ & 16k (22m) $\downarrow$ & VB Clean $\downarrow$ & VB Noisy+2s $\downarrow$ & Vault Ratio & 8k Spk Gain $\uparrow$ \\
+\midrule
+\texttt{Standard RoPE} & $3.774$ & $4.195$ & $3.944$ & $4.584$ & $1.451{\times}$ & --- \\
+\texttt{CD-RoPE} (causal) & $3.779$ & $4.208$ & $3.951$ & $4.590$ & $1.451{\times}$ & --- \\
+\texttt{FoX} (14-bit Dekker) & $3.755$ & $3.777$ & $3.865$ & $4.356$ & $4.604{\times}$ & $+0.0024$ \\
+\textbf{\texttt{Split-EMA2 Audio} (Arm 6)} & $\mathbf{3.737}$ & $\mathbf{3.765}$ & $\mathbf{3.738}$ & $\mathbf{4.265}$ & $\mathbf{1.009{\times}}$ & $+0.0001$ \\
+\textbf{\texttt{NoPE Vault $hk{=}0$} (Arm 8)} & $3.746$ & $3.771$ & $3.751$ & $4.279$ & $\mathbf{0.000{\times}}$ & $\mathbf{+0.0023}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_cross_modality_audio_124m.pdf}
+\caption{\textbf{Cross-modality $124.8\text{M}$ \texttt{kyutai/mimi} speech codec study} ($4.0\text{B}$ fresh tokens, $s_0$). \textbf{(A)}~Audio-calibrated split-depth helical clocks lead both ID MLS ($3.737$) and $16\text{k}$ extrapolation ($3.765$ vs.\ $4.195$ \texttt{RoPE} and $4.208$ causal \texttt{CD-RoPE}). \textbf{(B)}~Inserted $2\text{ s}$ noisy pauses increase raw frame count $1.451{\times}$ and blow up \texttt{FoX}'s forget clock $4.604{\times}$, whereas \texttt{Split-EMA2} suppresses pause ticks $90.6\%$ ($1.009{\times}$ net ratio). \textbf{(C)}~Unrotated \texttt{NoPE} vault group $hk{=}0$ (Arm~8) recovers $20{\times}\text{--}23{\times}$ $8\text{k}$ speaker resumption ($+0.0020$ raw / $+0.0023$ \texttt{+vm}, $77\% / 71\%$ wins).}
+\label{fig:speech}
+\end{figure}
+
+Decomposing \texttt{clean\_1.0x} $\to$ \texttt{noisy\_pause2s} ($+2{,}250$ inserted noisy pause frames, $1.451{\times}$ raw length) on Arm~6 confirms exact \textbf{learned temporal normalization and pause-rate suppression}: pause frames advance the vault clock by only $0.094$ ticks/frame ($\mathbf{90.6\%}$ suppression vs.\ \texttt{RoPE}'s $1.0$, $3.5{\times}$ slower than speech's $0.332$; clean pauses: $0.061 = 93.9\%$ suppression), while speech-frame ticks adjust by $-196.83$, yielding a $\mathbf{1.009{\times}}$ net vault clock ($1{,}588.6 \to 1{,}602.7$) versus $4.604{\times}$ blowup for \texttt{FoX} (noting candidly that \texttt{FoX} shows a slightly smaller relative clean-to-noisy delta, $+0.491$ vs.\ $+0.527$, while trailing Arm~6 by $+0.091$ nats in absolute loss). Consistent with \S\ref{sec:lm124m}, making vault group $hk{=}0$ strictly unrotated \texttt{NoPE} (Arm~8) recovers $20{\times}\text{--}23{\times}$ $8\text{k}$ speaker-resumption gain while beating \texttt{FoX} across every ID, OOD, and $16\text{k}$ metric.
+
+\subsection{127M Mixed Prose+Code GQA Pilot and 1.17B H100 Throughput Scaling}
+On a trained $127\text{M}$ $8{:}4$ GQA pilot ($8$L, $d{=}1024, d_h{=}128$, $500\text{M}$ tokens of $85\%$ \texttt{FineWeb-Edu} $+ 15\%$ Python, $s_0$), split-depth \texttt{Helical GQA} ($477.7\text{k}$ tok/s) improves over \texttt{Standard GQA RoPE} on every audited metric simultaneously: combined $85/15$ NLL $3.3729$ vs.\ $3.4087$, Python All $1.7655$ vs.\ $1.7923$, $\ge 12$-space indentation $3.151$ vs.\ $3.251$, \texttt{WT-103} $74.28$ vs.\ $78.20$, \texttt{LAMBADA} $14.90\% / 238.9$ vs.\ $14.15\% / 283.1$, and $16\text{k}$ single-doc Q4 $3.590$ (\texttt{+vm}) vs.\ $6.091$. On untrained $1.17\text{B}$ tied-weight $16{:}4$ GQA ($24$L, $d{=}2048, d_h{=}128$) on H100 80\,GB (Figure~\ref{fig:dekker}C), compiled \texttt{bf16} training reaches $\mathbf{93.9\% / 95.1\% / 98.0\%}$ of matched \texttt{RoPE} throughput at $T{=}1\text{k}/4\text{k}/16\text{k}$, captured \texttt{CUDAGraph} $T{=}1$ decode reaches $\mathbf{96.8\% / 98.1\%}$ at $B{=}1/32$ ($4\text{k}$ KV), and 14-bit Dekker cuts $64\text{k}$ scalar-tail logit error $481{\times}$ ($0.0191$ vs.\ $9.202$ nats).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_dekker_precision_and_gqa.pdf}
+\caption{\textbf{Live H100 FlashAttention-3 14-bit Dekker precision law and $1.17\text{B}$ GQA systems parity.} \textbf{(A)}~Single-\texttt{bf16} packing fails by $\lambda C_T{=}10^3$, whereas 2-ch and 4-ch 14-bit Dekker hold tight forward parity through $2.5{\times}10^5$. \textbf{(B)}~4-ch centered Dekker stabilizes clock backward gradients $dC$ past $\lambda C_T \ge 5{\times}10^4$ via diagonal cancellation. \textbf{(C)}~Untrained $1.17\text{B}$ $16{:}4$ GQA throughput reaches $93.9\%\text{--}98.1\%$ of matched \texttt{RoPE} across training and captured \texttt{CUDAGraph} decode.}
+\label{fig:dekker}
+\end{figure}
+
+\FloatBarrier
+% ===========================================================================
+\section{Related Work, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+\paragraph{Related work.}
+Deterministic positional schemes---\texttt{RoPE}~\citep{su2024roformer}, \texttt{ALiBi}~\citep{press2022alibi}, \texttt{xPos}~\citep{sun2023xpos}, \texttt{YaRN}~\citep{peng2023yarn}, \texttt{PoPE}~\citep{gopalakrishnan2026pope}, and \texttt{NoPE}~\citep{kazemnejad2023impact}---advance uniformly by token index. Content-dependent alternatives include $O(T^2)$ \texttt{CoPE}~\citep{golovneva2024cope}, data-adaptive biases (\texttt{DAPE}; \citealp{zheng2024dape}), causal convolutional \texttt{CD-RoPE}~\citep{hong2026cdrope}, monotonic forget gates (\texttt{FoX}~\citep{lin2025fox}; \texttt{FiX}~\citep{li2026fix}), fixed-clock Value rotation (\texttt{RoVE}~\citep{garciacastellanos2026rove}; \citealp{anonymous2026rotaryfreq}), post-SDPA gating~\citep{qiu2025gated}, and recurrent/reflection layers (\texttt{GateLoop}~\citep{katsch2024gateloop}, \texttt{GDN}~\citep{yang2025gateddeltanet}, \texttt{PaTH}~\citep{yang2025path}, \texttt{Differential Transformer}~\citep{ye2025differential}). Closest to our work are: \citet{movahedi2026selective} (\texttt{Selective RoPE}), which evaluates input-dependent rotations on both linear recurrences and softmax \texttt{FoX} (\S4.3), benchmarked head-to-head in \S\ref{sec:lm124m}; \citet{ali2026gape} (\texttt{GAPE}), which adds content-aware logit gates atop fixed-index \texttt{RoPE} inside SDPA; and \citet{godavarti2026accumulated}, who proves far-mass bounds for accumulated rotations. Our Dekker channels also drop cleanly into decoupled \texttt{MLA}~\citep{deepseek2024v2} rotary slices.
+
+\paragraph{Limitations.}
+(1)~\emph{Scale and single-seed ablations:} Trained text experiments remain at $124\text{M}\text{--}127\text{M}$ ($\approx 0.2{\times}$ Chinchilla, $T_{\mathrm{train}}{=}1{,}024$), and our static, Proposition-2 floor, \texttt{Selective RoPE + FoX}, and speech comparisons are single-seed ($s_0$) rather than multi-seed factorials; confirming how the retention-versus-interference frontier shifts at $350\text{M}\text{--}1.2\text{B}$ Chinchilla scale ($T_{\mathrm{train}}{=}4{,}096$) remains future work.
+(2)~\emph{Unresolved aggregate $16\text{k}$ prose trade-off:} Even after eliminating $99.4\%$ of non-vault shadow-vault mass, no dynamic single-pass vault configuration at $124\text{M}$ beats $2\text{k}$ truncation on aggregate natural-text NLL while preserving $63\%$ $16\text{k}$ counterfactual recall; overcoming this Pareto frontier likely requires selective content-triggered vault routing or larger capacity.
+(3)~\emph{Post-training retrofit and 1D eviction negative results:} As documented in Appendix~\ref{app:boundaries}, retrofitting pretrained \texttt{OLMo-2-1B}~\citep{olmo2025olmo2} hits dense-prose \texttt{RoPE} lock-in despite $1{,}074{\times}$ lower step-0 carving shock than \texttt{DroPE}~\citep{gelberg2025drope}, and opt-in absolute-threshold 1D physical KV eviction fails pre-registered dense-prose gates (where \texttt{StreamingLLM}~\citep{xiao2024streamingllm} remains preferable).
+
+\paragraph{Conclusion.}
+Helical State-Gated RoPE embeds causal event clocks, 14-bit Dekker far-mass control, role-split vault/ruler heads, and optional Value transport inside 100\% unmodified FlashAttention-3. Across language, synthetic state tracking, and speech codecs, our results sharpen a general lesson for adaptive sequence memory: \textbf{keeping distant information alive, making it causally accessible under intervention, and improving aggregate prediction are distinct architectural objectives.} In continuous speech with genuine stationary pauses, event-driven clocks yield clear aggregate gains; in dense $124\text{M}$ English prose, structural Proposition-2 floors and head-to-head comparisons against \texttt{Selective RoPE + FoX} trace an explicit retention-versus-interference Pareto frontier that future selective-routing architectures must overcome.
+
+\bibliography{references_tmlr}
+\bibliographystyle{tmlr}
+
+\clearpage
+\appendix
+% ===========================================================================
+\section{Proofs and Live H100 14-Bit Dekker Precision Bounds}
+\label{app:proofs}
+
+\begin{proof}[Proof of Proposition~\ref{prop:pause}]
+By induction, $S_{t,h} = (1 - \gamma_h)\sum_{k=0}^{t-1} \gamma_h^k u = (1 - \gamma_h^t) u$. Setting $a = 1 - \gamma_h^{t-1} > 0$, $\langle u, S_{t-1,h}\rangle/\sqrt{\|S_{t-1,h}\|_2^2 + \delta^2} = a/\sqrt{a^2 + \delta^2} = (1 + \delta^2/a^2)^{-1/2} \ge 1 - \frac{1}{2}\delta^2/a^2$. Hence $1 - \cos_{\delta} \le \frac{1}{2}\delta^2/a^2 \to 0$ as $\delta \to 0$, giving $g_{t,h} \le \frac{1}{2}\kappa_h\delta^2/a^2 \approx 5{\times}10^{-7}\kappa_h$ at $\delta = 10^{-3}$.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:far_mass}]
+For any $n \le m - L$, $C_{m,h} - C_{n,h} = \sum_{t=n+1}^{m} g_{t,h} \ge \varepsilon_h (m - n)$. Since $|a_{m,n}| \le B$ and $a_{m,m} \ge -B$, the softmax denominator satisfies $Z_m \ge e^{a_{m,m}} \ge e^{-B}$. Therefore,
+\[
+\sum_{n \le m - L} \alpha_{m,n,h}
+= \sum_{n \le m - L} \frac{\exp(a_{m,n} - \lambda_h(C_{m,h} - C_{n,h}))}{Z_m}
+\le e^{2B} \sum_{k=L}^{\infty} e^{-\lambda_h \varepsilon_h k}
+= e^{2B}\,\frac{e^{-\lambda_h \varepsilon_h L}}{1 - e^{-\lambda_h \varepsilon_h}}.
+\]
+Conversely, when $g_{t,h} \equiv 0$ and $a_{m,n} \equiv c$, all $T$ causal keys carry weight $1/T$, so $\sum_{n \le T - L} \alpha_{T,n,h} = (T - L)/T$.
+\end{proof}
+
+\paragraph{14-bit Dekker error bound.}
+For any $z = z_{\mathrm{hi}} + r$ where $z_{\mathrm{hi}} = \operatorname{bf16}(z)$ has relative rounding error $|\delta_{\mathrm{hi}}| \le 2^{-8}$ ($7$ explicit mantissa bits) and $z_{\mathrm{lo}} = \operatorname{bf16}(z - \operatorname{fp32}(z_{\mathrm{hi}}))$ rounds $r$ to relative error $\le 2^{-8}$, the combined reconstruction error satisfies $|z - (z_{\mathrm{hi}} + z_{\mathrm{lo}})| \le 2^{-16}|z|$. Because $s_{\mathrm{bf16}}$ is exact in \texttt{bf16}, the inner product $(-z_{m,\mathrm{hi}} s + s z_{n,\mathrm{hi}} - z_{m,\mathrm{lo}} s + s z_{n,\mathrm{lo}})/\sqrt{d_{\mathrm{head}}}$ incurs at most $2^{-15}\lambda_h C_T$ logit error ($< 0.02$ nats at $\lambda_h C_T \le 650$, matching live H100 measurements of $0.0191$ nats at $64\text{k}$).
+
+% ===========================================================================
+\section{Experimental Details, Retrofit Lock-In, and 1D Eviction Boundaries}
+\label{app:boundaries}
+
+\paragraph{Training protocol and statistical accounting.}
+All $124\text{M}$ \texttt{FineWeb-Edu} runs use AdamW ($\mathrm{lr}=6{\times}10^{-4}\to 6{\times}10^{-5}$, $200$-step warmup, $\beta=(0.9,0.95)$, weight decay $0.1$, batch $65{,}536$ tokens, $7{,}630$ steps $= 500.0\text{M}$ tokens, \texttt{bf16} with \texttt{torch.compile}). Parameter matching adjusts MLP width $d_{\mathrm{ff}}$ (even width) to keep spread $< 0.02\%$ around $123.59\text{M}$. Static heterogeneous clocks (\texttt{Static +V} and \texttt{Static Q/K}) extract $12{\times}12$ per-head mean tick rates strictly from $1.31\text{M}$ \texttt{train} tokens of their respective adaptive donors (zero validation contact). The \texttt{Selective RoPE + FoX} comparator matches the official ICLR 2026 implementation (\texttt{rank=32}, depthwise causal \texttt{Conv1d(k=4)}, per-head $L_2$-normalized pre-norm input, standard sigmoid phase gate, \texttt{std=0.02} initialization, \texttt{rope\_base=10000}, $123.60\text{M}$ params). All $16\text{k}$ document evaluations use the same $n{=}64$ disjoint \texttt{FineWeb-Edu} documents with document-clustered paired $t$-tests and exact McNemar tests. Three confirmatory $124\text{M}$ arms (\texttt{RoPE}, \texttt{Helical EMA}, \texttt{Role-Split +V}) and all $81$ synthetic runs have $3$ seeds; newly introduced scout comparisons (\texttt{Prop-2 Floor 3v/2v}, \texttt{Selective RoPE + FoX}, train-calibrated \texttt{Static +V}) and the $124.8\text{M}$ speech / $127\text{M}$ GQA pilots are single-seed ($s_0$).
+
+\paragraph{Post-training retrofit boundary (\texttt{OLMo-2-1B} RoPE lock-in).}
+Per-KV-group minimum-variance 2-plane Dekker carving cuts step-0 retrofit shock $1{,}074{\times}$ relative to \texttt{DroPE}~\citep{gelberg2025drope} on \texttt{OLMo-2-0425-1B}~\citep{olmo2025olmo2} ($+0.0034$ nats), yet $25\text{M}$-token fine-tuning leaves cumulative clock progression locked near $1.0$ ($C_{16\text{k}}/T = 0.9625$) on dense prose, proving adaptive clocks require from-scratch pretraining rather than low-budget surgery.
+
+\paragraph{Opt-in 1D Jacobian measure and KV-eviction boundary.}
+Embedding a zero-parameter 1D change-of-variables Jacobian key bias ($+\beta\log(g_n + 10^{-4})$) improves $127\text{M}$ mixed prose+code GQA ($3.3702$ combined, $16.51\%$ \texttt{LAMBADA}) and speech $16\text{k}$ ($3.7635$), yet pre-registered absolute-threshold ($\tau{=}0.05$) 1D physical KV-eviction gates fail on dense BPE prose (where local \texttt{Sink+Window}~\citep{xiao2024streamingllm} remains stronger), confirming that 1D text lacks the high-redundancy spatial sparsity that enables physical KV eviction in video streams.
+
+\end{document}
